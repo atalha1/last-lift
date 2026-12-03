@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#05070c">
@@ -47,11 +47,30 @@
     -webkit-user-select: text; user-select: text;
   }
   #tune .msg { min-height: 16px; margin-top: 6px; color: #7dffb0; }
+  #codes {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 480px; max-width: 92vw; max-height: 92vh;
+    box-sizing: border-box; padding: 14px; background: rgba(7, 11, 19, 0.97); border: 1px solid #36527c; border-radius: 6px;
+    font: 12px/1.35 Consolas, "SF Mono", Menlo, "Roboto Mono", monospace; color: #cfe3ff; z-index: 11; touch-action: manipulation;
+  }
+  #codes[hidden] { display: none; }
+  #codes h2 { margin: 0 0 4px; font-size: 14px; letter-spacing: 2px; color: #7fc4ff; }
+  #codes p { margin: 0 0 8px; color: #9fb3d1; font-size: 12px; }
+  #codes textarea {
+    width: 100%; box-sizing: border-box; height: 84px; resize: none; background: #05080e; color: #9fd0ff; border: 1px solid #2b3d5c;
+    font: inherit; font-size: 11px; word-break: break-all; -webkit-user-select: text; user-select: text; touch-action: auto;
+  }
+  #codes .btns { display: flex; gap: 8px; margin-top: 10px; }
+  #codes button {
+    flex: 1; padding: 11px 4px; font: inherit; font-weight: 700; letter-spacing: 1px;
+    color: #d8ecff; background: #15263f; border: 1px solid #36527c; border-radius: 3px; cursor: pointer;
+  }
+  #codes .msg { min-height: 16px; margin-top: 8px; color: #7dffb0; }
 </style>
 </head>
 <body>
 <canvas id="game" tabindex="0"></canvas>
 <div id="tune" hidden></div>
+<div id="codes" hidden></div>
 <script>
 (function () {
 'use strict';
@@ -4777,23 +4796,59 @@ function goldBadge(g, x, y, s) {
   coinIcon(g, x - w - 26 * s, y + 18 * s, 9 * s);
   txt(g, t, x - 10 * s, y + 27 * s, 24 * s, F_TITLE, '#ffd76a', 'right');
 }
-// Save codes: your progress as text, for moving it to another phone or keeping a backup.
+// Save codes: your progress as text, for moving it to another phone or keeping a backup. A small box on the page, no browser pop-ups.
 const Codes = {
-  msg: '', t: 0,
-  say(m) { this.msg = m; this.t = G.time; },
-  copy() {
-    const code = Save.code(), self = this;
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(code).then(function () { self.say('Save code copied. Paste it somewhere safe.'); }, function () { self.show(code); }); return; }
-    } catch (e) { /* fall through */ }
-    this.show(code);
+  el: null, ta: null, go: null, h: null, p: null, msgEl: null, mode: 'copy', open: false, msg: '', t: 0,
+  say(m) { this.msg = m; this.t = G.time; if (this.msgEl) this.msgEl.textContent = m; },
+  build() {
+    if (this.el) return true;
+    const el = document.getElementById('codes');
+    if (!el || !document.createElement) return false;
+    const self = this, mk = function (tag, text, parent) { const e = document.createElement(tag); if (text) e.textContent = text; (parent || el).appendChild(e); return e; };
+    this.h = mk('h2', ''); this.p = mk('p', '');
+    this.ta = mk('textarea'); this.ta.spellcheck = false;
+    const btns = mk('div'); btns.className = 'btns';
+    this.go = mk('button', 'COPY', btns);
+    const close = mk('button', 'CLOSE', btns);
+    this.msgEl = mk('div'); this.msgEl.className = 'msg';
+    this.go.addEventListener('click', function () { self.act(); });
+    close.addEventListener('click', function () { self.show(false); });
+    this.el = el;
+    return true;
   },
-  show(code) { try { window.prompt('Copy this save code:', code); this.say('Copy the code from the box.'); } catch (e) { this.say('Could not copy here.'); } },
-  paste() {
-    let str = null;
-    try { str = window.prompt('Paste your save code:', ''); } catch (e) { str = null; }
-    if (!str) return;
-    if (Save.fromCode(str)) { Tune.applySaved(); Sfx.applySettings(); this.say('Save code loaded.'); } else this.say('That code did not work.');
+  show(on, mode) {
+    if (!this.build()) { this.say('Save codes need a normal browser page.'); return; }
+    this.open = !!on; this.el.hidden = !on;
+    if (!on) { try { canvas.focus(); } catch (e) { /* ignore */ } return; }
+    this.mode = mode; this.msgEl.textContent = '';
+    if (mode === 'copy') {
+      this.h.textContent = 'YOUR SAVE CODE'; this.p.textContent = 'All your gold, upgrades, unlocks and settings. Keep it somewhere safe, or load it on another phone.';
+      this.ta.value = Save.code(); this.ta.readOnly = true; this.go.textContent = 'COPY';
+    } else {
+      this.h.textContent = 'LOAD A SAVE CODE'; this.p.textContent = 'Paste a code that starts with LL4. It replaces the progress on this device.';
+      this.ta.value = ''; this.ta.readOnly = false; this.go.textContent = 'LOAD';
+      try { this.ta.focus(); } catch (e) { /* ignore */ }
+    }
+  },
+  copy() { this.show(true, 'copy'); },
+  paste() { this.show(true, 'paste'); },
+  act() {
+    const self = this;
+    if (this.mode === 'copy') {
+      const code = this.ta.value;
+      const fallback = function () {
+        let ok = false;
+        try { self.ta.focus(); self.ta.select(); ok = !!(document.execCommand && document.execCommand('copy')); } catch (e) { ok = false; }
+        self.say(ok ? 'Copied.' : 'Could not copy by itself. Select the text above and copy it.');
+      };
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(function () { self.say('Copied.'); }, fallback);
+        else fallback();
+      } catch (e) { fallback(); }
+      return;
+    }
+    if (Save.fromCode(this.ta.value)) { Tune.applySaved(); Sfx.applySettings(); this.say('Save code loaded.'); this.show(false); }
+    else this.say('That code did not work. It must start with LL4.');
   }
 };
 
