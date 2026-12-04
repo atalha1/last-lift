@@ -150,39 +150,42 @@ const CONFIG = {
   // ---------------------------------------------------------------
   tune: {
     yourDamage: 1, yourFireRate: 1, yourHealth: 1, yourSpeed: 1, xpGain: 1, goldGain: 1,
-    enemyHealth: 1, enemyDamage: 1, enemySpeed: 1, enemyCount: 1, bossHealth: 1, crateRate: 1,
+    enemyHealth: 1, enemyDamage: 1, enemySpeed: 1, enemyCount: 1, bossHealth: 1, crateRate: 1, leapRate: 1,
     runMinutes: 15        // length of the Operation before the boss arrives
   },
 
   // ---------------------------------------------------------------
   // FORMULA SHEET (everything that scales the player goes through these)
-  //   damage dealt   = weapon damage x (1 + DAMAGE stat + augments) x 1.05^ascensions x crit
+  //   damage dealt   = weapon damage x (1 + DAMAGE stat + augments) x 1.08^POWER ascensions x crit
   //   fire rate      = weapon rate x (1 + FIRE RATE stat + frenzy)          (gadget cooldowns divide by it)
-  //   max health     = 100 x (1 + MAX HEALTH stat) x 1.05^ascensions
+  //   max health     = 100 x (1 + MAX HEALTH stat) x 1.08^VITALITY ascensions
   //   damage taken   = hit x 100 / (100 + ARMOR)                            (never a one-shot wall, every point counts)
   //   regen / second = max health x REGEN stat
-  // A stat's value = levels picked this run x `per` + Armory levels x that upgrade's `per`.
+  //   XP for a level = (base + lin x L + quad x L^2) x 1.12^ascensions      (each ascension makes the next one dearer)
+  // A stat's value = levels picked this run x `per` + Armory levels x that upgrade's `per` + your operator's bonus.
+  // `boosts` says what a stat touches: 'all' weapons, 'you', or a list of weapons. The cards and the guide show it.
   // ---------------------------------------------------------------
   stats: {
-    damage: { name: 'DAMAGE',       per: 0.12,  unit: '%', text: 'All damage' },
-    haste:  { name: 'FIRE RATE',    per: 0.10,  unit: '%', text: 'Every weapon fires faster' },
-    crit:   { name: 'CRIT',         per: 0.08,  unit: '%', text: 'Chance for double damage' },
-    area:   { name: 'AREA',         per: 0.12,  unit: '%', text: 'Blasts, flames, arcs and blades reach further' },
-    health: { name: 'MAX HEALTH',   per: 0.20,  unit: '%', text: 'More health, and heals the difference' },
-    armor:  { name: 'ARMOR',        per: 12,    unit: '',  text: 'Cuts every hit you take' },
-    regen:  { name: 'REGEN',        per: 0.004, unit: '%', text: 'Of your max health back, every second' },
-    speed:  { name: 'MOVE SPEED',   per: 0.06,  unit: '%', text: 'Walk and sprint faster' },
-    pickup: { name: 'PICKUP RANGE', per: 0.30,  unit: '%', text: 'XP and gold fly to you from further away' },
-    xp:     { name: 'XP GAIN',      per: 0.08,  unit: '%', text: 'More XP from every orb' }
+    damage: { name: 'DAMAGE',       per: 0.12,  unit: '%', boosts: 'all', text: 'All damage' },
+    haste:  { name: 'FIRE RATE',    per: 0.10,  unit: '%', boosts: 'all', text: 'Every weapon fires faster' },
+    crit:   { name: 'CRIT',         per: 0.08,  unit: '%', boosts: 'all', text: 'Every weapon: chance for double damage' },
+    area:   { name: 'AREA',         per: 0.12,  unit: '%', boosts: ['launcher', 'tesla', 'flamer', 'saws', 'mines'], text: 'Blasts, flames, arcs and blades reach further' },
+    health: { name: 'MAX HEALTH',   per: 0.20,  unit: '%', boosts: 'you', text: 'More health, and heals the difference' },
+    armor:  { name: 'ARMOR',        per: 12,    unit: '',  boosts: 'you', text: 'Cuts every hit you take' },
+    regen:  { name: 'REGEN',        per: 0.004, unit: '%', boosts: 'you', text: 'Of your max health back, every second' },
+    speed:  { name: 'MOVE SPEED',   per: 0.06,  unit: '%', boosts: 'you', text: 'Walk and sprint faster' },
+    pickup: { name: 'PICKUP RANGE', per: 0.30,  unit: '%', boosts: 'you', text: 'XP and gold fly to you from further away' },
+    xp:     { name: 'XP GAIN',      per: 0.08,  unit: '%', boosts: 'you', text: 'More XP from every orb' }
   },
   statOrder: ['damage', 'haste', 'crit', 'area', 'health', 'armor', 'regen', 'speed', 'pickup', 'xp'],
   statMax: 5,
   statSlots: 4,           // stats you can carry in one run (the Armory adds up to 2 more)
   gadgetSlots: 3,         // gadgets you can carry besides your gun (a challenge adds a 4th)
   critMul: 2,
-  ascend: 1.05,           // full build: each further level multiplies damage and max health by this
-  fullGold: 30, fullHeal: 0.30,
-  cardGold: 15,           // an Access Card with nothing left to upgrade turns into gold
+  ascend: 1.08,           // full build: POWER multiplies damage by this, VITALITY multiplies max health by this. They compound
+  ascendCost: 1.12,       // ...and every ascension makes the next level cost this much more XP, so the climb slows down
+  fullGold: 20, fullHeal: 0.30,
+  cardGold: 10,           // an Access Card with nothing left to upgrade turns into gold
   doubleChance: 0.12,     // chance that an upgrade card comes up as a double (2 levels at once)
   redraws: 3,
 
@@ -253,23 +256,36 @@ const CONFIG = {
 
   // ARMORY: permanent upgrades bought with gold between runs.
   armory: [
-    { id: 'damage', name: 'DAMAGE',       stat: 'damage', per: 0.04,  max: 5, cost: 80,  text: '+4% damage' },
-    { id: 'health', name: 'MAX HEALTH',   stat: 'health', per: 0.06,  max: 5, cost: 80,  text: '+6% max health' },
-    { id: 'armor',  name: 'ARMOR',        stat: 'armor',  per: 5,     max: 5, cost: 80,  text: '+5 armor' },
-    { id: 'regen',  name: 'REGEN',        stat: 'regen',  per: 0.0008, max: 5, cost: 70, text: '+0.08% health per second' },
-    { id: 'speed',  name: 'MOVE SPEED',   stat: 'speed',  per: 0.02,  max: 5, cost: 60,  text: '+2% move speed' },
-    { id: 'pickup', name: 'PICKUP RANGE', stat: 'pickup', per: 0.10,  max: 5, cost: 50,  text: '+10% pickup range' },
-    { id: 'xp',     name: 'XP GAIN',      stat: 'xp',     per: 0.03,  max: 5, cost: 70,  text: '+3% XP' },
-    { id: 'gold',   name: 'GOLD GAIN',    per: 0.10, max: 5, cost: 70,  text: '+10% gold' },
+    { id: 'damage', name: 'DAMAGE',       stat: 'damage', per: 0.04,  max: 10, cost: 80,  text: '+4% damage' },
+    { id: 'health', name: 'MAX HEALTH',   stat: 'health', per: 0.06,  max: 10, cost: 80,  text: '+6% max health' },
+    { id: 'armor',  name: 'ARMOR',        stat: 'armor',  per: 5,     max: 10, cost: 80,  text: '+5 armor' },
+    { id: 'regen',  name: 'REGEN',        stat: 'regen',  per: 0.0008, max: 10, cost: 70, text: '+0.08% health per second' },
+    { id: 'speed',  name: 'MOVE SPEED',   stat: 'speed',  per: 0.02,  max: 10, cost: 60,  text: '+2% move speed' },
+    { id: 'pickup', name: 'PICKUP RANGE', stat: 'pickup', per: 0.10,  max: 10, cost: 50,  text: '+10% pickup range' },
+    { id: 'xp',     name: 'XP GAIN',      stat: 'xp',     per: 0.03,  max: 10, cost: 70,  text: '+3% XP' },
+    { id: 'gold',   name: 'GOLD GAIN',    per: 0.04, max: 10, cost: 70,  text: '+4% gold' },
     { id: 'redraw', name: 'REDRAWS',      per: 1,    max: 3, cost: 150, text: '+1 redraw per run' },
     { id: 'slot',   name: 'STAT SLOT',    per: 1,    max: 2, cost: 500, text: '+1 stat slot per run' },
     { id: 'revive', name: 'REVIVE',       per: 1,    max: 1, cost: 1500, text: 'Come back once per run with half health' }
   ],
-  armoryCostGrowth: 1,    // cost of level n = cost x (1 + n x this)
+  armoryCostGrowth: 1.5,  // cost of the next level = cost x this ^ (levels you own). Level 10 of a stat costs about 38x the first
+
+  // OPERATORS: who you send in. One passive each. Unlocked by challenges.
+  operators: {
+    scout:    { name: 'SCOUT',      col: ['#ece6d4', '#36507a'], bonus: { speed: 0.12, pickup: 0.40 }, text: '+12% move speed, +40% pickup range' },
+    medic:    { name: 'MEDIC',      col: ['#e9f3ee', '#c0392b'], bonus: { regen: 0.005 }, medkitFull: 1, text: 'Regenerates 0.5% health a second. Medkits heal to full' },
+    engineer: { name: 'ENGINEER',   col: ['#e8c35a', '#3a3f4a'], bonus: {}, gadgetRate: 0.15, startGadget: 'drone', text: 'Starts with the Sentry Drone. Gadgets fire 15% faster' },
+    tank:     { name: 'JUGGERNAUT', col: ['#7d8a6a', '#2c3324'], bonus: { health: 0.50, armor: 25, speed: -0.12 }, text: '+50% max health, +25 armor, -12% move speed' },
+    gambler:  { name: 'GAMBLER',    col: ['#8e5fb5', '#2a1c38'], bonus: {}, redraws: 2, doubleMul: 1, text: '+2 redraws. Double cards come up twice as often' },
+    reaper:   { name: 'REAPER',     col: ['#3a3a44', '#a01818'], bonus: { crit: 0.20, health: -0.25 }, text: '+20% crit chance, -25% max health' }
+  },
+  operatorOrder: ['scout', 'medic', 'engineer', 'tank', 'gambler', 'reaper'],
 
   // CHALLENGES: do the thing once, keep the reward forever. `unlock` opens gear, `gold` pays out.
   // need: [counter, amount]. Counters: time (best seconds survived), level (best level), kills, elites, minis, crates,
-  //       evolves (weapons evolved in total), win0/win1/win2 (wins per difficulty), overtime (best seconds of Overtime).
+  //       evolves (weapons evolved in total), win0/win1/win2 (wins per difficulty), overtime (best seconds of Overtime),
+  //       wins (boss kills), gw_<gun> / ow_<operator> (boss kills with it), ops (operators with a boss kill), threat (highest
+  //       Threat cleared), evoRun (most evolutions in one run), lv5 / ot5 (best level / Overtime seconds since v5).
   challenges: [
     { id: 'c_time2',  text: 'Survive 2 minutes',            need: ['time', 120],   unlock: 'saws',    reward: 'SAW BLADES' },
     { id: 'c_lvl10',  text: 'Reach level 10',               need: ['level', 10],   unlock: 'crit',    reward: 'CRIT stat' },
@@ -286,9 +302,31 @@ const CONFIG = {
     { id: 'c_kill20k', text: 'Kill 20,000 zombies',         need: ['kills', 20000], gold: 800 },
     { id: 'c_evo5',   text: 'Evolve 5 weapons in total',    need: ['evolves', 5],  gold: 400 },
     { id: 'c_ot5',    text: 'Survive 5 minutes of Overtime', need: ['overtime', 300], gold: 500 },
-    { id: 'c_win2',   text: 'Kill the boss on EXTREME',     need: ['win2', 1],     gold: 1500 }
+    { id: 'c_win2',   text: 'Kill the boss on EXTREME',     need: ['win2', 1],     gold: 1500 },
+    // --- second wave: operators, the Threat ladder, long-haul counters ---
+    { id: 'c_gunp',   text: 'Kill the boss with the PISTOL',   need: ['gw_pistol', 1],  unlock: 'medic',    reward: 'MEDIC (operator)' },
+    { id: 'c_evo3',   text: 'Evolve 3 weapons in one run',     need: ['evoRun', 3],     unlock: 'engineer', reward: 'ENGINEER (operator)' },
+    { id: 'c_t1',     text: 'Clear THREAT 1',                  need: ['threat', 1],     unlock: 'tank',     reward: 'JUGGERNAUT (operator)' },
+    { id: 'c_crate250', text: 'Open 250 crates',               need: ['crates', 250],   unlock: 'gambler',  reward: 'GAMBLER (operator)' },
+    { id: 'c_t3',     text: 'Clear THREAT 3',                  need: ['threat', 3],     unlock: 'reaper',   reward: 'REAPER (operator)' },
+    { id: 'c_guns',   text: 'Kill the boss with the SHOTGUN',  need: ['gw_shotgun', 1], gold: 400 },
+    { id: 'c_gunh',   text: 'Kill the boss with the HEAVY MG', need: ['gw_hmg', 1],     gold: 400 },
+    { id: 'c_evo4',   text: 'Evolve 4 weapons in one run',     need: ['evoRun', 4],     gold: 800 },
+    { id: 'c_lv45',   text: 'Reach level 45 in one run',       need: ['lv5', 45],       gold: 600 },
+    { id: 'c_ot4',    text: 'Survive 4 minutes of Overtime',   need: ['ot5', 240],      gold: 800 },
+    { id: 'c_ot7',    text: 'Survive 7 minutes of Overtime',   need: ['ot5', 420],      gold: 2000 },
+    { id: 'c_wins10', text: 'Kill the boss 10 times',          need: ['wins', 10],      gold: 1000 },
+    { id: 'c_wins30', text: 'Kill the boss 30 times',          need: ['wins', 30],      gold: 3000 },
+    { id: 'c_ops3',   text: 'Kill the boss with 3 operators',  need: ['ops', 3],        gold: 1500 },
+    { id: 'c_ops6',   text: 'Kill the boss with every operator', need: ['ops', 6],      gold: 4000 },
+    { id: 'c_kill50k', text: 'Kill 50,000 zombies',            need: ['kills', 50000],  gold: 1000 },
+    { id: 'c_kill150k', text: 'Kill 150,000 zombies',          need: ['kills', 150000], gold: 3000 },
+    { id: 'c_mini60', text: 'Kill 60 mini bosses',             need: ['minis', 60],     gold: 1500 },
+    { id: 'c_t5',     text: 'Clear THREAT 5',                  need: ['threat', 5],     gold: 3000 },
+    { id: 'c_t8',     text: 'Clear THREAT 8',                  need: ['threat', 8],     gold: 6000 },
+    { id: 'c_t12',    text: 'Clear THREAT 12',                 need: ['threat', 12],    gold: 12000 }
   ],
-  unlockedByDefault: ['pistol', 'shotgun', 'drone', 'launcher', 'damage', 'haste', 'health', 'armor', 'speed', 'pickup'],
+  unlockedByDefault: ['pistol', 'shotgun', 'drone', 'launcher', 'damage', 'haste', 'health', 'armor', 'speed', 'pickup', 'scout'],
 
 
   zombies: {
@@ -315,14 +353,20 @@ const CONFIG = {
     encircle: 110,        // px: how wide a pack fans out around you instead of queueing in a line
     wobble: 0.28          // walker shamble, radians
   },
-  elite: { start: 150, ramp: 420, chanceMax: 0.05, hp: 4, speed: 1.12, damage: 1.4, xp: 5, size: 1.2, gold: 2, cardChance: 0.06 },
+  elite: { start: 150, ramp: 420, chanceMax: 0.05, hp: 4, speed: 1.12, damage: 1.4, xp: 5, size: 1.2, gold: 1, cardChance: 0.06 },
+  // LEAPERS: from EXTREME up, an elite walker, runner or armored one can jump the walls and land where you stand.
+  // A red circle shows where. Step out of it. One leap at most every `every` seconds, faster up the Threat ladder.
+  leap: { fromDiff: 2, every: 5, perThreat: 0.3, minEvery: 2.5, time: 0.95, radius: 64, damage: 1.6, min: 170, max: 560 },
 
   // DIFFICULTY. Win one to unlock the next.
   difficulty: [
-    { name: 'STORY',   spawn: 1.0,  hp: 1.0,  damage: 1.0,  gold: 1.0 },
-    { name: 'HARD',    spawn: 1.2,  hp: 1.6,  damage: 1.35, gold: 1.6 },
-    { name: 'EXTREME', spawn: 1.5,  hp: 2.8,  damage: 2.0,  gold: 2.4 }
+    { name: 'STORY',   spawn: 1.0,  hp: 1.0,  damage: 1.0,  speed: 0, gold: 1.0 },
+    { name: 'HARD',    spawn: 1.2,  hp: 1.6,  damage: 1.35, speed: 0, gold: 1.2 },
+    { name: 'EXTREME', spawn: 1.5,  hp: 2.8,  damage: 2.0,  speed: 0, gold: 1.4 }
   ],
+  // THE THREAT LADDER: after EXTREME comes THREAT 1, 2, 3... with no top. Each step multiplies on EXTREME.
+  // Kill the boss on one step to open the next.
+  threat: { hp: 1.3, damage: 1.12, spawn: 0.05, spawnMax: 2.0, speed: 0.02, speedMax: 0.3, gold: 0.1 },
   // ENEMY SCALING over the Operation (minutes). Health grows on a curve. Damage grows slowly and is CAPPED,
   // so armor and health stay worth having. Overtime keeps health compounding and adds speed.
   scale: {
@@ -330,9 +374,10 @@ const CONFIG = {
     dmgPerMin: 0.05, dmgCap: 1.9,           // zombie damage x min(dmgCap, 1 + dmgPerMin*min) x difficulty
     speedPerMin: 0.015, speedMax: 1.25,
     xpPow: 0.62,                            // XP per kill grows with zombie health ^ this
-    overtimeHp: 1.25,                       // Overtime: health x this per minute, compounding (faster than you can ascend)
-    overtimeSpeed: 0.02, overtimeSpeedMax: 1.7,
-    overtimeDmg: 1.15                       // Overtime: damage x this per minute, compounding, about as fast as ascending grows your health
+    overtimeHp: 1.25,                       // Overtime: health x this ^ e, where e = minutes + overtimeAccel x minutes^2
+    overtimeDmg: 1.15,                      // Overtime: damage x this ^ e. The same e: it speeds up, so Overtime always ends
+    overtimeAccel: 0.04,
+    overtimeSpeed: 0.05, overtimeSpeedMax: 1.7
   },
 
   // MINI BOSSES and THE BOSS. Times are fractions of the Operation length.
@@ -345,18 +390,19 @@ const CONFIG = {
     ],
     final: { kind: 'final', name: 'THE ABOMINATION', hp: 10, size: 1.3 },
     miniSize: 1.05, extractBonus: 1.25,   // gold x this when you leave by the lift
+    overtimeLoss: 0.5,                    // die in Overtime and this share of the gold you picked up there is gone. Extract and you keep it all
     novaRadius: 185, novaWarn: 1.25, novaDamage: 34, novaEvery: 6,       // telegraphed ring: get out of it
     volleyEvery: 4.2, volleyCount: 3, volleySpread: 110,                 // acid volleys around you
     summonEvery: 18, summonCount: 14,
-    gold: 30, finalGold: 200,
+    gold: 25, finalGold: 150,
     overtimeMiniEvery: 150                                               // seconds between mini bosses in Overtime
   },
 
   // XP ORBS and GOLD lie where zombies die. Walk near them.
-  orbs: { radius: 110, flySpeed: 560, goldChance: 0.05, life: 90, merge: 26,
+  orbs: { radius: 110, flySpeed: 560, goldChance: 0.03, life: 90, merge: 26,
           driftAfter: 3, driftSpeed: 60 },   // an orb left on the ground this long starts to creep toward you: holding a spot still pays
   // CRATES appear around the map. Walk into one.
-  crates: { every: 22, max: 4, life: 75, heal: 0.30, gold: [10, 18], weights: { heal: 3, bomb: 2, magnet: 2, gold: 3 }, bombDamage: 0.6 },
+  crates: { every: 22, max: 4, life: 75, heal: 0.30, gold: [8, 14], weights: { heal: 3, bomb: 2, magnet: 2, gold: 3 }, bombDamage: 0.6 },
 
   spawn: {
     rateBase: 1.5,        // zombies per second at minute 0
@@ -444,7 +490,8 @@ const TUNABLES = [
   { key: 'tune.enemyCount',   label: 'Enemy count x',     min: 0.25, max: 3,  step: 0.05 },
   { key: 'tune.bossHealth',   label: 'Boss health x',     min: 0.25, max: 4,  step: 0.05 },
   { key: 'tune.crateRate',    label: 'Crates x',          min: 0,    max: 4,  step: 0.25 },
-  { key: 'tune.runMinutes',   label: 'Minutes until the boss', min: 3, max: 30, step: 1 }
+  { key: 'tune.runMinutes',   label: 'Minutes until the boss', min: 3, max: 30, step: 1 },
+  { key: 'tune.leapRate',     label: 'Elite leaps x (0 = off)', min: 0, max: 3, step: 0.25 }
 ];
 // =====================================================================
 // SECTION 2: UTILITIES — math, RNG, save data, object pools, screen
@@ -487,16 +534,18 @@ function setPath(o, p, v) { const k = p.split('.'); for (let i = 0; i < k.length
 function pct(v) { const p = v * 100; return (Math.abs(p - Math.round(p)) < 0.01 ? Math.round(p) : p.toFixed(1)) + '%'; }
 
 // ---- save data (localStorage, always wrapped in try/catch) ----------
-const SAVE_KEY = 'lastlift4.save.v1';
+const SAVE_KEY = 'lastlift5.save.v1', OLD_SAVE_KEY = 'lastlift4.save.v1';     // v5 keeps its own save and copies a v4 save in once
 // Everything that persists: settings, permanent upgrades, unlocks, challenge counters, gold.
 const Save = {
   ok: true,               // false when the browser refuses to store anything (a local file on some phones)
   data: {
     runs: 0, wins: 0, seenControls: false,
-    settings: { sound: true, ambience: true, shake: 1, fps: false, autoAim: true, difficulty: 0, gun: 'pistol' },
+    settings: { sound: true, ambience: true, shake: 1, fps: false, autoAim: true, difficulty: 0, gun: 'pistol', operator: 'scout' },
     meta: {
-      gold: 0, up: {}, unlocked: {}, done: {},
-      ct: { time: 0, level: 0, kills: 0, elites: 0, minis: 0, crates: 0, evolves: 0, win0: 0, win1: 0, win2: 0, overtime: 0 }
+      gold: 0, up: {}, unlocked: {}, done: {}, maxDiff: 0,
+      ct: { time: 0, level: 0, kills: 0, elites: 0, minis: 0, crates: 0, evolves: 0, win0: 0, win1: 0, win2: 0, overtime: 0,
+            wins: 0, gw_pistol: 0, gw_shotgun: 0, gw_hmg: 0, ow_scout: 0, ow_medic: 0, ow_engineer: 0, ow_tank: 0, ow_gambler: 0, ow_reaper: 0,
+            ops: 0, threat: 0, evoRun: 0, lv5: 0, ot5: 0 }
     },
     tuning: {}
   },
@@ -518,7 +567,12 @@ const Save = {
       if (m.up && typeof m.up === 'object') for (let i = 0; i < CONFIG.armory.length; i++) { const a = CONFIG.armory[i], v = m.up[a.id]; if (num(v)) cur.meta.up[a.id] = clamp(v | 0, 0, a.max); }
       ['unlocked', 'done'].forEach(function (k) { if (m[k] && typeof m[k] === 'object') for (const key in m[k]) if (m[k][key] === true && key.length < 24) cur.meta[k][key] = true; });
       if (m.ct && typeof m.ct === 'object') for (const key in cur.meta.ct) if (num(m.ct[key])) cur.meta.ct[key] = Math.max(0, m.ct[key]);
+      if (num(m.maxDiff)) cur.meta.maxDiff = clamp(m.maxDiff | 0, 0, 999);
     }
+    // saves from before the Threat ladder: work out what they had already opened
+    const ct = cur.meta.ct;
+    cur.meta.maxDiff = Math.max(cur.meta.maxDiff, ct.win2 > 0 ? 3 : (ct.win1 > 0 ? 2 : (ct.win0 > 0 ? 1 : 0)));
+    ct.wins = Math.max(ct.wins, cur.wins, ct.win0 + ct.win1 + ct.win2);
     if (d.tuning && typeof d.tuning === 'object') {
       for (let i = 0; i < TUNABLES.length; i++) {
         const t = TUNABLES[i], v = d.tuning[t.key];
@@ -533,17 +587,18 @@ const Save = {
       this.ok = window.localStorage.getItem(SAVE_KEY + '.probe') === '1';
       const s = window.localStorage.getItem(SAVE_KEY);
       if (s) this.merge(JSON.parse(s));
+      else { const old = window.localStorage.getItem(OLD_SAVE_KEY); if (old && this.merge(JSON.parse(old))) this.write(); }   // first v5 start: bring the v4 progress along
     } catch (e) { this.ok = false; /* storage missing or blocked: play without it */ }
   },
   write() {
     try { window.localStorage.setItem(SAVE_KEY, JSON.stringify(this.data)); } catch (e) { this.ok = false; }
   },
   // Fallback for places where nothing saves: carry your progress as a text code.
-  code() { try { return 'LL4.' + window.btoa(JSON.stringify(this.data)); } catch (e) { return ''; } },
+  code() { try { return 'LL5.' + window.btoa(JSON.stringify(this.data)); } catch (e) { return ''; } },
   fromCode(str) {
     try {
       str = String(str || '').trim();
-      if (str.indexOf('LL4.') !== 0) return false;
+      if (str.indexOf('LL5.') !== 0 && str.indexOf('LL4.') !== 0) return false;        // v4 codes still load
       const okk = this.merge(JSON.parse(window.atob(str.slice(4))));
       if (okk) this.write();
       return okk;
@@ -2035,7 +2090,7 @@ const zombies = new Pool(CONFIG.caps.zombies, function () {
   return { type: 0, uid: 0, x: 0, y: 0, vx: 0, vy: 0, kx: 0, ky: 0, hp: 0, maxHp: 0, pending: 0, r: 13, wr: 13, face: 0, anim: 0, speedMul: 1, slowT: 0, flash: 0,
     atkCd: 0, dormant: false, wakeT: 0, hx: 0, hy: 0, dead: false, silent: false, losT: 0, los: false, flank: false, side: 0, elite: false,
     st: 0, stT: 0, cd: 0, cdx: 1, cdy: 0, hasGear: false, hitPlayer: false, phase: 0, lunge: 0, lungeT: 0, lungeCd: 0, spitCd: 0, spitT: 0, fuse: -1,
-    burnT: 0, burnDps: 0, burnAcc: 0, sawT: 0, inferno: false, boss: 0, bossKind: '', bname: '', novaT: 0, volleyT: 0, summonT: 0, stuck: 0, flowT: 0, farT: 0 };
+    burnT: 0, burnDps: 0, burnAcc: 0, sawT: 0, inferno: false, boss: 0, bossKind: '', bname: '', novaT: 0, volleyT: 0, summonT: 0, stuck: 0, flowT: 0, farT: 0, leapT: 0, lsx: 0, lsy: 0, ltx: 0, lty: 0 };
 });
 const bullets = new Pool(CONFIG.caps.bullets, function () {
   return { x: 0, y: 0, px: 0, py: 0, dx: 1, dy: 0, speed: 0, life: 0, damage: 0, pierce: 0, knock: 0, kind: 0, vsHeavy: 1, crit: false, blast: 0, cluster: 0,
@@ -2051,7 +2106,7 @@ const spits = new Pool(CONFIG.caps.spits, function () { return { x: 0, y: 0, vx:
 const acids = new Pool(CONFIG.caps.acids, function () { return { x: 0, y: 0, r: 40, life: 0, max: 1, dmg: 0, seed: 0, fire: false, tick: 0 }; });   // acid pools (hurt you) and fire pools (hurt them)
 const orbs = new Pool(CONFIG.caps.orbs, function () { return { x: 0, y: 0, v: 0, gold: 0, life: 0, fly: false, phase: 0 }; });      // XP orbs and gold coins
 const mines = new Pool(CONFIG.caps.mines, function () { return { x: 0, y: 0, arm: 0, life: 0, dmg: 0, blast: 0, bomblets: 0 }; });
-const novas = new Pool(CONFIG.caps.novas, function () { return { x: 0, y: 0, r: 0, t: 0, T: 1, dmg: 0, who: '' }; });          // telegraphed boss blasts
+const novas = new Pool(CONFIG.caps.novas, function () { return { x: 0, y: 0, r: 0, t: 0, T: 1, dmg: 0, who: '', small: false }; });          // telegraphed boss blasts
 const arcs = new Pool(CONFIG.caps.arcs, function () { return { x0: 0, y0: 0, x1: 0, y1: 0, life: 0, max: 1, seed: 0 }; });
 const PCOL = ['#6a1717', '#8c2620', '#ffd27a', '#ffffff', '#8d96a3', '#ff8a3a', '#ffe9a8', '#57702f', '#7fd0ff', '#2b2f36', '#9be05a'];
 
@@ -2066,7 +2121,7 @@ const G = {
   shake: 0, shakeX: 0, shakeY: 0, hitStop: 0, timeScale: 1, slowmoT: 0, pendingLevels: 0, bountyQ: 0, cardKind: 'level',
   toasts: [], flash: 0, hurtFx: 0, lastXpText: 0, lastCritText: 0,
   spawnAcc: 0, flowT: 0, flankT: 0, hpMul: 1, speedMul: 1, dmgMul: 1, xpScale: 1, cityScaleAtLift: 1,
-  crowdAwake: false, near: 0, dormantN: 0, smokeT: 0, mutantPending: 0, runTime: 0, uidSeq: 1, typeSeen: {}, spitGate: 0, masteryQ: [], chronoT: 0, chronoCd: 0, diff: CONFIG.difficulty[0], diffIdx: 0, pace: 1, scaleT: 0, runActive: false, bossQ: [], chalT: 1, otMinis: 0, pauseTab: 0, warn1: false, armSel: 0, lean: false, leanT: 0,
+  crowdAwake: false, near: 0, dormantN: 0, smokeT: 0, mutantPending: 0, runTime: 0, uidSeq: 1, typeSeen: {}, spitGate: 0, masteryQ: [], chronoT: 0, chronoCd: 0, diff: CONFIG.difficulty[0], diffIdx: 0, pace: 1, scaleT: 0, runActive: false, bossQ: [], chalT: 1, otMinis: 0, pauseTab: 0, warn1: false, armSel: 0, lean: false, leanT: 0, chalPage: 0, guidePage: 0, goldOT: 0, leapGate: 0,
   burst: 0, burstT: 0, burstAng: -1, hordeT: 0, hordeN: 0, lullT: 0, storyMutIdx: 0,
   gold: 0, runLen: 900, miniIdx: 0, bossSpawned: false, bossDead: false, bossZ: null, overtime: false, overtimeT: 0, otMiniT: 0,
   accessQ: 0, augQ: 0, crateT: 0, evoFlash: 0, evoName: '', doneNow: [], runCt: { elites: 0, minis: 0, crates: 0, evolves: 0 }, magnetT: 0,
@@ -2082,10 +2137,11 @@ const P = {
   invuln: 0, medkits: 1, fireCd: 0, gun: 'pistol', guns: { pistol: 1 }, burstLeft: 0, burstT: 0,
   kills: 0, level: 1, xp: 0, perks: {}, recoil: 0, walkT: 0, alive: true, secondWindUsed: false, reviveUsed: false, god: false,
   moving: false, flashT: 0, redraws: 3, hasMoved: false,
-  stats: {}, statOrder: [], gadgets: {}, gadgetOrder: [], evo: {}, asc: 0,
+  stats: {}, statOrder: [], gadgets: {}, gadgetOrder: [], evo: {}, evoSaid: {}, asc: 0, ascD: 0, ascH: 0, op: 'scout',
   gcd: { launcher: 0, tesla: 0, flamer: 0, mines: 0 }, frenzy: 0, shieldCd: 0, droneCd: 0, droneIdx: 0, flameLightT: 0, flameAim: 0, flameOn: false
 };
-function xpForLevel(l) { const x = CONFIG.xp; return Math.max(1, Math.round(x.base + x.lin * l + x.quad * l * l)); }
+// XP for the next level. Once you ascend, every ascension makes the next level dearer, so the climb slows and Overtime cannot be out-levelled.
+function xpForLevel(l) { const x = CONFIG.xp; return Math.max(1, Math.round((x.base + x.lin * l + x.quad * l * l) * Math.pow(CONFIG.ascendCost, P.asc || 0))); }
 
 // ---- small effect helpers ----
 function addToast(text, col) {
@@ -2142,6 +2198,7 @@ const ARM_GOLD = CONFIG.armory.filter(function (a) { return a.id === 'gold'; })[
 function addGold(n) {
   const v = Math.max(0, n * CONFIG.tune.goldGain * G.diff.gold * (1 + metaLv('gold') * (ARM_GOLD ? ARM_GOLD.per : 0)));
   G.gold += v;
+  if (G.overtime) G.goldOT += v;
   return Math.round(v);
 }
 function spawnAcid(x, y, r, life, dmg) {
@@ -2202,7 +2259,7 @@ function useMedkit(auto) {
   if (P.medkits <= 0) { if (!auto) { Sfx.play('deny'); addToast('NO MEDKIT', '#ff9a9a'); } return; }
   if (!auto && P.hp >= maxHp()) { Sfx.play('deny'); addToast('HEALTH IS FULL', '#bfe9c8'); return; }
   P.medkits--;
-  heal(maxHp() * CONFIG.player.medkitHeal);
+  heal(maxHp() * (opVal('medkitFull') ? 1 : CONFIG.player.medkitHeal));
   Sfx.play('medkit');
   addToast(auto ? 'PARAMEDIC: MEDKIT USED' : 'MEDKIT USED', '#7dffb0');
   burst(P.x, P.y, 14, 3, 40, 160, 0.3, 0.6, 3, true);
@@ -2252,7 +2309,7 @@ function spawnZombie(type, x, y, noElite) {
   z.flank = rand() < (cfg.flank || 0); z.side = rand() * 2 - 1;
   z.st = 0; z.stT = 0; z.cd = 1.5; z.cdx = 1; z.cdy = 0; z.hasGear = false; z.hitPlayer = false; z.lunge = 0;
   z.lungeT = 0; z.lungeCd = rrange(0.3, 1.5); z.spitCd = rrange(0.8, 2.2); z.spitT = 0; z.fuse = -1;
-  z.burnT = 0; z.burnDps = 0; z.burnAcc = 0; z.sawT = 0; z.inferno = false; z.boss = 0; z.bossKind = ''; z.bname = ''; z.novaT = 0; z.volleyT = 0; z.summonT = 0; z.stuck = 0; z.flowT = 0; z.farT = 0;
+  z.burnT = 0; z.burnDps = 0; z.burnAcc = 0; z.sawT = 0; z.inferno = false; z.boss = 0; z.bossKind = ''; z.bname = ''; z.novaT = 0; z.volleyT = 0; z.summonT = 0; z.stuck = 0; z.flowT = 0; z.farT = 0; z.leapT = 0;
   if ((type === ZT_SPITTER || type === ZT_BLOATER) && !G.typeSeen[type] && Game.inRun()) {
     G.typeSeen[type] = 1;
     addToast(type === ZT_SPITTER ? 'SPITTERS LOB ACID. STEP OUT OF THE GREEN CIRCLE' : 'BLOATERS: POP THEM FAR AWAY', '#b8ff6a');
@@ -2373,6 +2430,8 @@ function updateZombies(dt) {
   const sepK = 1 - Math.exp(-zc.separation * 60 * dt), vk = dt > 0 ? Math.min(1, dt * 8) : 0;
   let near = 0, dormantN = 0;
   const chrono = G.chronoT > 0 ? CONFIG.perks.reflexSlow : 1;
+  const lp = CONFIG.leap, leapOn = G.diffIdx >= lp.fromDiff && CONFIG.tune.leapRate > 0 && P.alive && Game.inRun();
+  if (G.leapGate > 0) G.leapGate -= dt;
   for (let i = 0; i < n; i++) {
     const z = it[i]; if (z.dead) continue;
     const cfg = zcfg(z.type);
@@ -2390,6 +2449,25 @@ function updateZombies(dt) {
         if (z.hp <= 0) { killZombie(z, 0, -1); continue; }
       }
       if (z.burnT <= 0) { z.burnDps = 0; z.burnAcc = 0; }
+    }
+    // LEAPERS: an elite in the air ignores walls and lands where you stood when it jumped. The red circle is the warning.
+    if (z.leapT > 0) {
+      z.leapT -= dt;
+      const k = clamp(1 - z.leapT / lp.time, 0, 1);
+      z.x = lerp(z.lsx, z.ltx, k); z.y = lerp(z.lsy, z.lty, k); z.kx = 0; z.ky = 0; z.vx = 0; z.vy = 0;
+      z.face = Math.atan2(z.lty - z.lsy, z.ltx - z.lsx); z.anim += dt * 14;
+      if (z.leapT <= 0) { z.leapT = 0; unstick(m, z); z.atkCd = Math.max(z.atkCd, 0.5); z.los = true; z.losT = 0.2; }
+      continue;
+    }
+    if (leapOn && z.elite && G.leapGate <= 0 && !z.dormant && z.wakeT <= 0 && (z.type === ZT_WALKER || z.type === ZT_RUNNER || z.type === ZT_ARMORED)) {
+      const ld = Math.hypot(P.x - z.x, P.y - z.y);
+      if (ld > lp.min && ld < lp.max) {
+        G.leapGate = Math.max(lp.minEvery, lp.every - lp.perThreat * (G.diffIdx - lp.fromDiff)) / CONFIG.tune.leapRate;
+        z.leapT = lp.time; z.lsx = z.x; z.lsy = z.y; z.ltx = P.x; z.lty = P.y;
+        spawnNova(P.x, P.y, lp.radius, lp.time, cfg.damage * lp.damage * G.dmgMul, 'leaper', true);
+        if (!G.typeSeen.leap) { G.typeSeen.leap = true; addToast('ELITES LEAP AT YOU HERE. STEP OUT OF THE RED CIRCLE', '#ff9a9a'); }
+        continue;
+      }
     }
     let dx = P.x - z.x, dy = P.y - z.y, dist = Math.hypot(dx, dy);
     if (dist < 430) near++;
@@ -2842,9 +2920,9 @@ function updateOrbs(dt) {
   if (gold > 0) { addGold(gold); Sfx.play('coin'); }
 }
 // Telegraphed blasts: a ring fills, then it goes off. Be outside it.
-function spawnNova(x, y, r, warn, dmg, who) {
+function spawnNova(x, y, r, warn, dmg, who, small) {
   const n = novas.spawnForce();
-  n.x = x; n.y = y; n.r = r; n.t = 0; n.T = warn; n.dmg = dmg; n.who = who || 'boss blast';
+  n.x = x; n.y = y; n.r = r; n.t = 0; n.T = warn; n.dmg = dmg; n.who = who || 'boss blast'; n.small = !!small;
   Sfx.play('windup');
 }
 function updateNovas(dt) {
@@ -2852,8 +2930,8 @@ function updateNovas(dt) {
     const n = novas.items[i];
     n.t += dt;
     if (n.t < n.T) continue;
-    addRing(n.x, n.y, n.r * 0.3, n.r, 0.3, 'rgba(255,120,90,', 9); burst(n.x, n.y, 30, 5, 80, 460, 0.25, 0.6, 5, true);
-    addLight(n.x, n.y, n.r * 2.2, 0.25, 0.9); addShake(8); Sfx.play('boom');
+    if (n.small) { addRing(n.x, n.y, n.r * 0.3, n.r, 0.22, 'rgba(255,120,90,', 5); burst(n.x, n.y, 10, 9, 60, 260, 0.2, 0.45, 4, false); addShake(3); Sfx.play('slam'); }
+    else { addRing(n.x, n.y, n.r * 0.3, n.r, 0.3, 'rgba(255,120,90,', 9); burst(n.x, n.y, 30, 5, 80, 460, 0.25, 0.6, 5, true); addLight(n.x, n.y, n.r * 2.2, 0.25, 0.9); addShake(8); Sfx.play('boom'); }
     if (P.alive && Math.hypot(P.x - n.x, P.y - n.y) < n.r + CONFIG.player.radius * 0.5) hurtPlayer(n.dmg, n.x, n.y, 520, n.who);
     novas.kill(i);
   }
@@ -2927,14 +3005,17 @@ function clearEntities() {
 const ARM_BY_STAT = {};
 for (let i = 0; i < CONFIG.armory.length; i++) if (CONFIG.armory[i].stat) ARM_BY_STAT[CONFIG.armory[i].stat] = CONFIG.armory[i];
 function metaLv(id) { return Save.data.meta.up[id] || 0; }
+function opCfg() { return CONFIG.operators[P.op] || CONFIG.operators.scout; }
+function opVal(key) { return opCfg()[key] || 0; }
 function statVal(id) {
   const d = CONFIG.stats[id], a = ARM_BY_STAT[id];
-  return (P.stats[id] || 0) * d.per + (a ? metaLv(a.id) * a.per : 0);
+  return (P.stats[id] || 0) * d.per + (a ? metaLv(a.id) * a.per : 0) + (opCfg().bonus[id] || 0);
 }
-function ascMult() { return Math.pow(CONFIG.ascend, P.asc || 0); }
+function ascPower() { return Math.pow(CONFIG.ascend, P.ascD || 0); }
+function ascVital() { return Math.pow(CONFIG.ascend, P.ascH || 0); }
 function lowHp() { return P.perks.lastStand && P.hp < maxHp() * CONFIG.perks.lastStandHp; }
 function dmgMult() {
-  let m = (1 + statVal('damage') + (P.perks.glass ? CONFIG.perks.glassDamage : 0)) * ascMult() * CONFIG.tune.yourDamage;
+  let m = (1 + statVal('damage') + (P.perks.glass ? CONFIG.perks.glassDamage : 0)) * ascPower() * CONFIG.tune.yourDamage;
   if (lowHp()) m *= CONFIG.perks.lastStandDamage;
   return m;
 }
@@ -2945,14 +3026,14 @@ function rateMult() {
   return m * CONFIG.tune.yourFireRate;
 }
 function areaMult() { return 1 + statVal('area'); }
-function critChance() { return statVal('crit'); }
-function armorVal() { return statVal('armor'); }
+function critChance() { return Math.max(0, statVal('crit')); }
+function armorVal() { return Math.max(0, statVal('armor')); }
 function armorMult() { return 100 / (100 + armorVal()); }
 function maxHp() {
-  return Math.max(20, Math.round(CONFIG.player.hp * (1 + statVal('health')) * ascMult() * (P.perks.glass ? 1 - CONFIG.perks.glassHp : 1) * CONFIG.tune.yourHealth));
+  return Math.max(20, Math.round(CONFIG.player.hp * Math.max(0.2, 1 + statVal('health')) * ascVital() * (P.perks.glass ? 1 - CONFIG.perks.glassHp : 1) * CONFIG.tune.yourHealth));
 }
 function maxStamina() { return CONFIG.player.stamina; }
-function moveSpeed() { return CONFIG.player.speed * (1 + statVal('speed')) * CONFIG.tune.yourSpeed; }
+function moveSpeed() { return CONFIG.player.speed * Math.max(0.3, 1 + statVal('speed')) * CONFIG.tune.yourSpeed; }
 function pickupRange() { return CONFIG.orbs.radius * (1 + statVal('pickup')); }
 
 // ---- the gun ----
@@ -2997,11 +3078,12 @@ function gadStats(id) {
   for (const k in g.base) o[k] = g.base[k];
   for (let i = 0; i < lv - 1 && i < g.levels.length; i++) applyGad(o, g.levels[i]);
   if (P.evo[id]) applyGad(o, g.evo);
-  const dm = dmgMult(), rm = rateMult(), am = areaMult();
+  const dm = dmgMult(), rm = rateMult() * (1 + opVal('gadgetRate')), am = areaMult();
   if (o.damage !== undefined) o.damage *= dm;
   if (o.burn !== undefined) o.burn *= dm;
   if (o.rate !== undefined) o.rate *= rm;
   if (o.cd !== undefined) o.cd /= rm;
+  if (o.hitCd !== undefined) o.hitCd /= rm;          // saw blades: FIRE RATE lets them cut the same zombie again sooner
   if (o.blast !== undefined) o.blast *= am;
   if (o.chainRange !== undefined) { o.chainRange *= am; o.range *= 1 + (am - 1) * 0.5; o.falloff = Math.min(1, o.falloff); }
   if (o.cone !== undefined) o.range *= am;
@@ -3290,7 +3372,7 @@ function updateLauncher(dt) {
   resetBullet(b);
   const sp = 720, d = Math.hypot(t.x - P.x, t.y - P.y), lead = Math.min(0.5, d / sp), a = Math.atan2(t.y + t.vy * lead - P.y, t.x + t.vx * lead - P.x);
   b.x = b.px = P.x + Math.cos(a) * 8; b.y = b.py = P.y + Math.sin(a) * 8; b.dx = Math.cos(a); b.dy = Math.sin(a); b.speed = sp; b.life = Math.max(0.12, d / sp);
-  b.damage = gs.damage; b.knock = 220; b.kind = 4; b.blast = gs.blast; b.cluster = gs.cluster; b.bomblets = gs.bomblets;
+  b.damage = gs.damage * (critRoll(0) ? CONFIG.critMul : 1); b.knock = 220; b.kind = 4; b.blast = gs.blast; b.cluster = gs.cluster; b.bomblets = gs.bomblets;
   b.tgt = t; b.tuid = t.uid; b.homing = 2.5;
   Sfx.play('launcher');
 }
@@ -3343,7 +3425,7 @@ function updateFlamer(dt) {
   if (P.gcd.flamer > 0) return;
   P.gcd.flamer = 1 / gs.rate;
   const pr = CONFIG.player.radius, ca = Math.cos(P.flameAim), sa = Math.sin(P.flameAim), mx = P.x + ca * (pr + 6), my = P.y + sa * (pr + 6);
-  const zn = zombiesNear(P.x, P.y, gs.range);
+  const zn = zombiesNear(P.x, P.y, gs.range), fcrit = critRoll(0) ? CONFIG.critMul : 1;
   for (let i = 0; i < zn.length; i++) {
     const z = zn[i];
     if (z.dead) continue;
@@ -3357,7 +3439,7 @@ function updateFlamer(dt) {
     if (z.dormant) continue;
     igniteZombie(z, gs.burn, gs.burnTime);
     if (gs.inferno) z.inferno = true;
-    damageZombie(z, gs.damage * (1 - 0.3 * clamp(d / gs.range, 0, 1)), dx * u, dy * u, 8, 0.9, false, true);
+    damageZombie(z, gs.damage * fcrit * (1 - 0.3 * clamp(d / gs.range, 0, 1)), dx * u, dy * u, 8, 0.9, false, true);
   }
   const reach = gs.range / 0.42;
   burst(mx, my, 3, 5, reach * 0.55, reach, 0.3, 0.44, 5, true, P.flameAim, gs.cone * 1.7);
@@ -3397,7 +3479,7 @@ function updateMineLayer(dt) {
     const mn = mines.spawnForce(), a = rand() * TAU, off = k === 0 ? 0 : 34;
     let x = P.x + Math.cos(a) * off, y = P.y + Math.sin(a) * off;
     if (solidPx(G.map, x, y)) { x = P.x; y = P.y; }
-    mn.x = x; mn.y = y; mn.arm = 0.45; mn.life = gs.life; mn.dmg = gs.damage; mn.blast = gs.blast; mn.bomblets = gs.bomblets;
+    mn.x = x; mn.y = y; mn.arm = 0.45; mn.life = gs.life; mn.dmg = gs.damage * (critRoll(0) ? CONFIG.critMul : 1); mn.blast = gs.blast; mn.bomblets = gs.bomblets;
   }
   Sfx.play('swap');
 }
@@ -3497,7 +3579,16 @@ const CAT_COL = { GUN: '#ff9a3a', GADGET: '#7fd0ff', STAT: '#7dffb0', AUGMENT: '
 function isUnlocked(id) { return CONFIG.unlockedByDefault.indexOf(id) !== -1 || !!Save.data.meta.unlocked[id]; }
 function statSlots() { return CONFIG.statSlots + metaLv('slot'); }
 function gadgetSlots() { return CONFIG.gadgetSlots + (isUnlocked('slot4') ? 1 : 0); }
-function maxDifficulty() { return isUnlocked('extreme') ? 2 : (isUnlocked('hard') ? 1 : 0); }
+function maxDifficulty() { return Save.data.meta.maxDiff || 0; }
+// STORY, HARD, EXTREME, then the Threat ladder: THREAT 1, 2, 3... each a multiplier on EXTREME, with no top.
+function diffAt(i) {
+  const d = CONFIG.difficulty, t = CONFIG.threat;
+  if (i < d.length) return d[Math.max(0, i | 0)];
+  const k = i - d.length + 1, b = d[d.length - 1];
+  return { name: 'THREAT ' + k, spawn: Math.min(t.spawnMax, b.spawn + t.spawn * k), hp: b.hp * Math.pow(t.hp, k), damage: b.damage * Math.pow(t.damage, k),
+    speed: Math.min(t.speedMax, t.speed * k), gold: b.gold + t.gold * k };
+}
+function curOperator() { const id = Save.data.settings.operator; return CONFIG.operators[id] && isUnlocked(id) ? id : 'scout'; }
 function pct(v) { return Math.round(v * 100) + '%'; }
 function statLine(id, lv) {
   const d = CONFIG.stats[id], v = d.per * lv;
@@ -3505,47 +3596,87 @@ function statLine(id, lv) {
 }
 
 // ---- evolutions: weapon at max level + its stat + an Access Card ----
+const EVO_BY_STAT = {};          // stat id -> the weapon it evolves
+CONFIG.gunOrder.forEach(function (id) { EVO_BY_STAT[CONFIG.guns[id].evoStat] = id; });
+CONFIG.gadgetOrder.forEach(function (id) { EVO_BY_STAT[CONFIG.gadgets[id].evoStat] = id; });
 function weaponCfg(id) { return CONFIG.guns[id] || CONFIG.gadgets[id]; }
+function weaponMax(id) { return CONFIG.guns[id] ? CONFIG.gunMaxLevel : CONFIG.gadgetMax; }
 function weaponLevel(id) { return CONFIG.guns[id] ? (P.gun === id ? P.guns[id] || 0 : 0) : (P.gadgets[id] || 0); }
 function ownedWeapons() { return [P.gun].concat(P.gadgetOrder); }
 function evoReady(id) {
   const w = weaponCfg(id);
-  return !!w && !P.evo[id] && weaponLevel(id) >= (CONFIG.guns[id] ? CONFIG.gunMaxLevel : CONFIG.gadgetMax) && (P.stats[w.evoStat] || 0) > 0;
+  return !!w && !P.evo[id] && weaponLevel(id) >= weaponMax(id) && (P.stats[w.evoStat] || 0) > 0;
+}
+// Where a weapon stands: 3 evolved, 2 ready (needs only an Access Card), 1 half way (max level or the stat), 0 neither.
+function evoState(id) {
+  const w = weaponCfg(id);
+  if (P.evo[id]) return 3;
+  const lv = weaponLevel(id) >= weaponMax(id), st = (P.stats[w.evoStat] || 0) > 0;
+  return lv && st ? 2 : (lv || st ? 1 : 0);
 }
 function evoList() { return ownedWeapons().filter(evoReady); }
 // Which owned weapon is waiting for this stat?
 function evoWants(stat) {
-  const own = ownedWeapons();
-  for (let i = 0; i < own.length; i++) { const w = weaponCfg(own[i]); if (w.evoStat === stat && !P.evo[own[i]]) return w; }
-  return null;
+  const id = EVO_BY_STAT[stat];
+  return id && weaponLevel(id) > 0 && !P.evo[id] ? weaponCfg(id) : null;
+}
+// What a weapon card says about its evolution (after taking `plus` more levels).
+function evoInfo(id, plus) {
+  const w = weaponCfg(id);
+  return { name: w.evo.name, stat: CONFIG.stats[w.evoStat].name, statId: w.evoStat, hasStat: (P.stats[w.evoStat] || 0) > 0, atMax: weaponLevel(id) + (plus || 0) >= weaponMax(id),
+    locked: !isUnlocked(w.evoStat), done: !!P.evo[id] };
+}
+// What a stat touches in the build you carry right now.
+function statBoosts(id) {
+  const b = CONFIG.stats[id].boosts, own = ownedWeapons();
+  if (b === 'you') return { you: true };
+  if (b === 'all') return { all: true };
+  const yes = [], no = [];
+  own.forEach(function (w) { (b.indexOf(w) !== -1 ? yes : no).push(GUN_TAG[w]); });
+  return { yes: yes, no: no, list: b };
+}
+function statEvoFor(id) {
+  const wid = EVO_BY_STAT[id];
+  if (!wid) return null;
+  const w = weaponCfg(wid), isGun = !!CONFIG.guns[wid];
+  return { weapon: w.name, evoName: w.evo.name, owned: weaponLevel(wid) > 0, done: !!P.evo[wid], isGun: isGun, lockedWeapon: !isUnlocked(wid) };
+}
+// Tell the player, once, when a weapon gets close to its evolution.
+function evoHints() {
+  ownedWeapons().forEach(function (id) {
+    const st = evoState(id), w = weaponCfg(id), said = P.evoSaid[id] || 0;
+    if (st === 2 && said < 2) { P.evoSaid[id] = 2; addToast(w.name + ' IS READY TO EVOLVE', CAT_COL.EVOLVE); addToast('GET AN ACCESS CARD: ELITES AND MINI BOSSES DROP THEM', CAT_COL.EVOLVE); }
+    else if (st === 1 && said < 1 && weaponLevel(id) >= weaponMax(id)) { P.evoSaid[id] = 1; addToast(w.name + ' IS MAXED. TAKE ' + CONFIG.stats[w.evoStat].name + ' TO EVOLVE IT', CAT_COL.EVOLVE); }
+  });
 }
 
 // ---- building cards ----
 function gunCard(n) {
   const id = P.gun, g = CONFIG.guns[id], lv = P.guns[id], lines = [];
   for (let k = 0; k < n; k++) lines.push(g.levels[lv - 1 + k].text);
-  if (lv + n >= CONFIG.gunMaxLevel && !P.evo[id]) lines.push('Max level. Evolves with ' + CONFIG.stats[g.evoStat].name + ' + Access Card');
-  return { kind: 'gun', id: id, cat: 'GUN', name: g.name, lines: lines, n: n, label: 'LV ' + lv + ' → ' + (lv + n) + ' / ' + CONFIG.gunMaxLevel };
+  return { kind: 'gun', id: id, cat: 'GUN', name: g.name, lines: lines, n: n, label: 'LV ' + lv + ' → ' + (lv + n) + ' / ' + CONFIG.gunMaxLevel, evo: evoInfo(id, n) };
 }
 function gadgetCard(id, n) {
   const g = CONFIG.gadgets[id], lv = P.gadgets[id] || 0, lines = [];
-  if (!lv) { lines.push(g.pitch); return { kind: 'gadget', id: id, cat: 'GADGET', name: g.name, lines: lines, n: 1, isNew: true, label: 'NEW GADGET' }; }
+  if (!lv) { lines.push(g.pitch); return { kind: 'gadget', id: id, cat: 'GADGET', name: g.name, lines: lines, n: 1, isNew: true, label: 'NEW GADGET', evo: evoInfo(id, 1) }; }
   for (let k = 0; k < n; k++) lines.push(g.levels[lv - 1 + k].text);
-  if (lv + n >= CONFIG.gadgetMax && !P.evo[id]) lines.push('Max level. Evolves with ' + CONFIG.stats[g.evoStat].name + ' + Access Card');
-  return { kind: 'gadget', id: id, cat: 'GADGET', name: g.name, lines: lines, n: n, label: 'LV ' + lv + ' → ' + (lv + n) + ' / ' + CONFIG.gadgetMax };
+  return { kind: 'gadget', id: id, cat: 'GADGET', name: g.name, lines: lines, n: n, label: 'LV ' + lv + ' → ' + (lv + n) + ' / ' + CONFIG.gadgetMax, evo: evoInfo(id, n) };
 }
 function statCard(id, n) {
-  const d = CONFIG.stats[id], lv = P.stats[id] || 0, w = evoWants(id), lines = [d.text, statLine(id, lv) + ' → ' + statLine(id, lv + n)];
-  if (w && !lv) lines.push('Needed to evolve ' + w.name);
-  return { kind: 'stat', id: id, cat: 'STAT', name: d.name, lines: lines, n: n, isNew: !lv, label: lv ? 'LV ' + lv + ' → ' + (lv + n) + ' / ' + CONFIG.statMax : 'NEW STAT' };
+  const d = CONFIG.stats[id], lv = P.stats[id] || 0, lines = [d.text, statLine(id, lv) + ' → ' + statLine(id, lv + n)];
+  return { kind: 'stat', id: id, cat: 'STAT', name: d.name, lines: lines, n: n, isNew: !lv, label: lv ? 'LV ' + lv + ' → ' + (lv + n) + ' / ' + CONFIG.statMax : 'NEW STAT',
+    boosts: statBoosts(id), evoFor: statEvoFor(id) };
 }
+// Full build: every further level is a choice between hitting harder and lasting longer. Both compound.
 function bonusCard(which) {
-  if (which === 'asc') return { kind: 'asc', id: 'asc', cat: 'BONUS', name: 'ASCEND', n: 1, label: 'ASCENSION ' + (P.asc || 0) + ' → ' + ((P.asc || 0) + 1),
-    lines: ['Damage x' + CONFIG.ascend.toFixed(2) + ' and max health x' + CONFIG.ascend.toFixed(2), 'It multiplies. Every pick is worth more than the last'] };
-  if (which === 'gold') return { kind: 'gold', id: 'gold', cat: 'BONUS', name: 'GOLD', n: 1, label: 'FOR THE ARMORY', lines: ['+' + CONFIG.fullGold + ' gold'] };
-  return { kind: 'heal', id: 'heal', cat: 'BONUS', name: 'PATCH UP', n: 1, label: 'INSTANT', lines: ['Heal ' + pct(CONFIG.fullHeal) + ' of your max health'] };
+  const a = CONFIG.ascend, lab = 'ASCENSION ' + (P.asc || 0) + ' → ' + ((P.asc || 0) + 1);
+  if (which === 'ascD') return { kind: 'ascD', id: 'ascD', cat: 'BONUS', name: 'POWER', n: 1, label: lab,
+    lines: ['All damage x' + a.toFixed(2), 'Yours so far: x' + ascPower().toFixed(2) + ' → x' + (ascPower() * a).toFixed(2)] };
+  if (which === 'ascH') return { kind: 'ascH', id: 'ascH', cat: 'BONUS', name: 'VITALITY', n: 1, label: lab,
+    lines: ['Max health x' + a.toFixed(2) + ', heals the difference', 'Yours so far: x' + ascVital().toFixed(2) + ' → x' + (ascVital() * a).toFixed(2)] };
+  return { kind: 'gold', id: 'gold', cat: 'BONUS', name: 'GOLD', n: 1, label: 'FOR THE ARMORY', lines: ['+' + CONFIG.fullGold + ' gold'] };
 }
-function rollN(room) { return room >= 2 && rand() < CONFIG.doubleChance ? 2 : 1; }
+function rollN(room) { return room >= 2 && rand() < CONFIG.doubleChance * (1 + opVal('doubleMul')) ? 2 : 1; }
 // The level-up hand: your gun, your gadgets, your stats, and new ones while a slot is free.
 function rollCards(forceDouble) {
   const pool = [], dbl = function (room) { return forceDouble ? Math.min(2, room) : rollN(room); };
@@ -3571,13 +3702,13 @@ function rollCards(forceDouble) {
     out.push(pool[idx].make());
     pool.splice(idx, 1);
   }
-  const fill = ['asc', 'gold', 'heal'];           // full build: it keeps paying, and ASCEND compounds
+  const fill = ['ascD', 'ascH', 'gold'];           // full build: POWER or VITALITY, both compound, or gold for the Armory
   for (let i = 0; out.length < 3; i++) out.push(bonusCard(fill[i]));
   return out;
 }
 function augmentCards() {
   const have = Object.keys(P.perks).length, ids = Object.keys(CONFIG.augments).filter(function (id) { return !P.perks[id]; });
-  if (have >= CONFIG.augmentMax || !ids.length) return [bonusCard('asc'), bonusCard('gold'), bonusCard('heal')];
+  if (have >= CONFIG.augmentMax || !ids.length) return [bonusCard('ascD'), bonusCard('ascH'), bonusCard('gold')];
   for (let i = ids.length - 1; i > 0; i--) { const j = rint(i + 1), t = ids[i]; ids[i] = ids[j]; ids[j] = t; }
   return ids.slice(0, 3).map(function (id) {
     const a = CONFIG.augments[id];
@@ -3615,14 +3746,15 @@ function applyCard(c) {
       addToast('EVOLVED: ' + c.name, CAT_COL.EVOLVE); Sfx.play('overdrive'); addShake(8);
       addRing(P.x, P.y, 20, 260, 0.6, 'rgba(255,210,74,', 7); addLight(P.x, P.y, 520, 0.5, 1); burst(P.x, P.y, 30, 2, 100, 420, 0.3, 0.8, 4, true);
       break;
-    case 'asc': P.asc = (P.asc || 0) + 1; addToast('ASCENSION ' + P.asc, CAT_COL.BONUS); break;
+    case 'ascD': P.ascD = (P.ascD || 0) + 1; P.asc = (P.asc || 0) + 1; addToast('POWER x' + ascPower().toFixed(2), CAT_COL.BONUS); break;
+    case 'ascH': P.ascH = (P.ascH || 0) + 1; P.asc = (P.asc || 0) + 1; addToast('VITALITY x' + ascVital().toFixed(2), CAT_COL.BONUS); break;
     case 'gold': addGold(CONFIG.fullGold); Sfx.play('coin'); break;
-    case 'heal': heal(maxHp() * CONFIG.fullHeal); Sfx.play('medkit'); break;
     default: break;
   }
   const after = maxHp();
   if (after > before && P.alive) heal(after - before);      // more max health also heals the difference
   if (P.hp > after) P.hp = after;
+  evoHints();
 }
 // The build, for the end screen and the pause panel.
 function perkSummary() {
@@ -3631,7 +3763,8 @@ function perkSummary() {
   P.gadgetOrder.forEach(function (id) { const d = CONFIG.gadgets[id]; out.push({ name: P.evo[id] ? d.evo.name : d.name + ' L' + P.gadgets[id], n: 1, col: P.evo[id] ? CAT_COL.EVOLVE : CAT_COL.GADGET }); });
   P.statOrder.forEach(function (id) { out.push({ name: CONFIG.stats[id].name + ' L' + P.stats[id], n: 1, col: CAT_COL.STAT }); });
   Object.keys(P.perks).forEach(function (id) { out.push({ name: CONFIG.augments[id].name, n: 1, col: CAT_COL.AUGMENT }); });
-  if (P.asc) out.push({ name: 'Ascension', n: P.asc, col: CAT_COL.BONUS });
+  if (P.ascD) out.push({ name: 'Power', n: P.ascD, col: CAT_COL.BONUS });
+  if (P.ascH) out.push({ name: 'Vitality', n: P.ascH, col: CAT_COL.BONUS });
   return out;
 }
 // The real numbers behind your build (pause screen).
@@ -3642,7 +3775,8 @@ function statRows() {
     ['Damage', 'x' + dmgMult().toFixed(2)], ['Fire rate', 'x' + rateMult().toFixed(2)], ['Crit chance', pct(cc)], ['Area', 'x' + areaMult().toFixed(2)],
     ['Max health', String(maxHp())], ['Armor', Math.round(armorVal()) + '  (hits x' + armorMult().toFixed(2) + ')'], ['Regen', (maxHp() * statVal('regen')).toFixed(1) + ' / s'],
     ['Move speed', String(Math.round(moveSpeed()))], ['Pickup range', String(Math.round(pickupRange()))], ['XP gain', 'x' + (1 + statVal('xp')).toFixed(2)],
-    [gs.name + ' DPS', String(Math.round(dps))], ['Zombie health', 'x' + G.hpMul.toFixed(2)], ['Zombie damage', 'x' + G.dmgMul.toFixed(2)]
+    [gs.name + ' DPS', String(Math.round(dps))], ['Zombie health', 'x' + G.hpMul.toFixed(2)], ['Zombie damage', 'x' + G.dmgMul.toFixed(2)],
+    ['Next level costs', xpForLevel(P.level) + ' XP']
   ];
   return rows;
 }
@@ -3712,15 +3846,25 @@ function useAccessCard() {
 function bossKilled(z) {
   const b = CONFIG.boss;
   if (z.boss === 2) {
-    G.bossDead = true; G.bossZ = null; G.overtime = true; G.overtimeT = 0; G.otMiniT = b.overtimeMiniEvery;
-    spawnOrb(z.x, z.y, 0, b.finalGold);
+    addGold(b.finalGold);            // the boss bounty is yours at once, before Overtime starts
+    G.bossDead = true; G.bossZ = null; G.overtime = true; G.overtimeT = 0; G.otMiniT = b.overtimeMiniEvery; G.goldOT = 0;
     spawnPickup(3, z.x, z.y);
     G.augQ++; G.pendingLevels++;
     G.flash = 0.7; addShake(22);
-    const ct = Save.data.meta.ct, k = 'win' + G.diffIdx;
-    ct[k] = (ct[k] || 0) + 1; Save.data.wins++; Save.write();
+    const m = Save.data.meta, ct = m.ct, opened = G.diffIdx + 1 > m.maxDiff;
+    if (G.diffIdx <= 2) ct['win' + G.diffIdx]++;
+    ct.wins++; Save.data.wins = ct.wins;
+    if (ct['gw_' + P.gun] !== undefined) ct['gw_' + P.gun]++;
+    if (ct['ow_' + P.op] !== undefined) ct['ow_' + P.op]++;
+    let ops = 0;
+    CONFIG.operatorOrder.forEach(function (id) { if (ct['ow_' + id] > 0) ops++; });
+    ct.ops = ops;
+    if (G.diffIdx >= CONFIG.difficulty.length) ct.threat = Math.max(ct.threat, G.diffIdx - CONFIG.difficulty.length + 1);
+    m.maxDiff = Math.max(m.maxDiff, G.diffIdx + 1);
+    Save.write();
+    if (opened) addToast(diffAt(G.diffIdx + 1).name + ' IS NOW OPEN', '#ff9a9a');
     addToast('THE ABOMINATION IS DEAD. THE LIFT IS OPEN', '#7dffb0');
-    addToast('EXTRACT, OR STAY FOR OVERTIME', '#ffd76a');
+    addToast('EXTRACT NOW, OR STAY: DIE IN OVERTIME AND HALF ITS GOLD IS LOST', '#ffd76a');
     checkChallenges();
     return;
   }
@@ -3736,14 +3880,15 @@ function bossKilled(z) {
 }
 
 // ---- challenges and the Armory ----
-const CT_BEST = { time: 1, level: 1, overtime: 1 };
+const CT_BEST = { time: 1, level: 1, overtime: 1, evoRun: 1, lv5: 1, ot5: 1 };
 function ctValue(name) {
   const ct = Save.data.meta.ct, base = ct[name] || 0, run = Game.inRun();
   if (!run) return base;
   switch (name) {
     case 'time': return Math.max(base, Math.floor(G.t));
-    case 'level': return Math.max(base, P.level);
-    case 'overtime': return Math.max(base, Math.floor(G.overtimeT));
+    case 'level': case 'lv5': return Math.max(base, P.level);
+    case 'overtime': case 'ot5': return Math.max(base, Math.floor(G.overtimeT));
+    case 'evoRun': return Math.max(base, G.runCt.evolves);
     case 'kills': return base + P.kills;
     case 'elites': case 'minis': case 'crates': case 'evolves': return base + G.runCt[name];
     default: return base;
@@ -3753,6 +3898,7 @@ function ctValue(name) {
 function commitRun() {
   const ct = Save.data.meta.ct;
   ct.time = Math.max(ct.time || 0, Math.floor(G.t)); ct.level = Math.max(ct.level || 0, P.level); ct.overtime = Math.max(ct.overtime || 0, Math.floor(G.overtimeT));
+  ct.lv5 = Math.max(ct.lv5 || 0, P.level); ct.ot5 = Math.max(ct.ot5 || 0, Math.floor(G.overtimeT)); ct.evoRun = Math.max(ct.evoRun || 0, G.runCt.evolves);
   ct.kills = (ct.kills || 0) + P.kills;
   ['elites', 'minis', 'crates', 'evolves'].forEach(function (k) { ct[k] = (ct[k] || 0) + G.runCt[k]; });
 }
@@ -3771,7 +3917,8 @@ function checkChallenges() {
   if (any) Save.write();
   return any;
 }
-function armoryCost(a) { return Math.round(a.cost * (1 + metaLv(a.id) * CONFIG.armoryCostGrowth)); }
+function armoryCostAt(a, lv) { return Math.round(a.cost * Math.pow(CONFIG.armoryCostGrowth, lv) / 5) * 5; }
+function armoryCost(a) { return armoryCostAt(a, metaLv(a.id)); }
 function buyArmory(a) {
   const m = Save.data.meta, lv = metaLv(a.id), cost = armoryCost(a);
   if (lv >= a.max || m.gold < cost) { Sfx.play('deny'); return false; }
@@ -3781,7 +3928,7 @@ function buyArmory(a) {
 function refundArmory() {
   const m = Save.data.meta;
   let back = 0;
-  CONFIG.armory.forEach(function (a) { const lv = metaLv(a.id); for (let n = 0; n < lv; n++) back += Math.round(a.cost * (1 + n * CONFIG.armoryCostGrowth)); });
+  CONFIG.armory.forEach(function (a) { const lv = metaLv(a.id); for (let n = 0; n < lv; n++) back += armoryCostAt(a, n); });
   m.gold += back; m.up = {}; Save.write(); Sfx.play('ui');
 }
 // =====================================================================
@@ -3857,14 +4004,17 @@ function loadMap(m) {
 function runLen() { return Math.max(60, CONFIG.tune.runMinutes * 60); }
 function resetPlayer() {
   const c = CONFIG.player, st = Save.data.settings;
-  P.perks = {}; P.stats = {}; P.statOrder = []; P.gadgets = {}; P.gadgetOrder = []; P.evo = {}; P.asc = 0;
+  P.perks = {}; P.stats = {}; P.statOrder = []; P.gadgets = {}; P.gadgetOrder = []; P.evo = {}; P.evoSaid = {}; P.asc = 0; P.ascD = 0; P.ascH = 0;
+  P.op = curOperator();
+  const sg = opVal('startGadget');
+  if (sg && isUnlocked(sg)) { P.gadgets[sg] = 1; P.gadgetOrder.push(sg); }
   let gun = st.gun;
   if (!CONFIG.guns[gun] || !isUnlocked(gun)) gun = 'pistol';
   P.gun = gun; P.guns = {}; P.guns[gun] = 1;
   P.hp = maxHp(); P.stamina = c.stamina; P.sprint = false; P.exhausted = false; P.stamRegenT = 0; P.invuln = 1;
   P.medkits = c.medkitStart; P.fireCd = 0; P.burstLeft = 0; P.burstT = 0;
   P.kills = 0; P.level = 1; P.xp = 0; P.recoil = 0; P.walkT = 0; P.alive = true;
-  P.secondWindUsed = false; P.reviveUsed = false; P.aim = 0; P.redraws = CONFIG.redraws + metaLv('redraw'); P.hasMoved = false; P.flashT = 0;
+  P.secondWindUsed = false; P.reviveUsed = false; P.aim = 0; P.redraws = CONFIG.redraws + metaLv('redraw') + opVal('redraws'); P.hasMoved = false; P.flashT = 0;
   P.frenzy = 0; P.shieldCd = 0; P.droneCd = 0; P.droneIdx = 0; P.flameLightT = 0; P.flameAim = 0; P.flameOn = false;
   P.gcd.launcher = 0.6; P.gcd.tesla = 0.4; P.gcd.flamer = 0; P.gcd.mines = 1;
   Aim.target = null; Aim.barrel = null; Aim.locked = false;
@@ -3889,7 +4039,7 @@ function startRun() {
   if (G.runActive) bankRun(false);
   s.runs++; Save.write();
   G.day = s.runs; G.mode = 'story'; G.playState = 'CITY'; G.runActive = true;
-  G.diffIdx = clamp(st.difficulty | 0, 0, maxDifficulty()); G.diff = CONFIG.difficulty[G.diffIdx];
+  G.diffIdx = clamp(st.difficulty | 0, 0, maxDifficulty()); G.diff = diffAt(G.diffIdx);
   G.pace = 900 / runLen();
   G.hpMul = G.diff.hp; G.speedMul = 1; G.dmgMul = G.diff.damage; G.xpScale = G.pace;
   resetPlayer();
@@ -3899,7 +4049,7 @@ function startRun() {
   G.liftT = 0; G.liftRide = 0; G.fadeIn = 0.8;
   G.shake = 0; G.hitStop = 0; G.timeScale = 1; G.slowmoT = 0; G.pendingLevels = 0;
   G.toasts.length = 0; G.flash = 0; G.hurtFx = 0; G.deathT = 0; G.result = null;
-  G.gold = 0; G.miniIdx = 0; G.bossSpawned = false; G.bossDead = false; G.bossZ = null; G.overtime = false; G.overtimeT = 0; G.otMiniT = 0; G.otMinis = 0;
+  G.gold = 0; G.goldOT = 0; G.lostOT = 0; G.leapGate = 6; G.miniIdx = 0; G.bossSpawned = false; G.bossDead = false; G.bossZ = null; G.overtime = false; G.overtimeT = 0; G.otMiniT = 0; G.otMinis = 0;
   G.accessQ = 0; G.augQ = 0; G.crateT = 8; G.evoFlash = 0; G.evoName = ''; G.doneNow = []; G.magnetT = 0; G.bossQ = []; G.chalT = 1; G.warn1 = false;
   G.runCt.elites = 0; G.runCt.minis = 0; G.runCt.crates = 0; G.runCt.evolves = 0;
   loadMap(buildCity((rand() * 4294967296) >>> 0));
@@ -3917,7 +4067,9 @@ function beginPlay() {
 function bankRun(extracted) {
   if (!G.runActive) return 0;
   G.runActive = false;
-  const m = Save.data.meta, earned = Math.floor(G.gold * (extracted ? CONFIG.boss.extractBonus : 1));
+  const lost = extracted ? 0 : Math.floor(G.goldOT * CONFIG.boss.overtimeLoss);          // Overtime gold is only safe on the lift
+  const m = Save.data.meta, earned = Math.floor((G.gold - lost) * (extracted ? CONFIG.boss.extractBonus : 1));
+  G.lostOT = lost;
   m.gold += earned;
   checkChallenges();           // while the run still counts as live
   commitRun();
@@ -3927,12 +4079,12 @@ function bankRun(extracted) {
 function endRun(kind) {
   const won = G.bossDead, extracted = kind === 'EXTRACTED';
   const res = G.result = {
-    kind: kind, mode: 'story', kills: P.kills, level: P.level, time: G.t, won: won, extracted: extracted, overtime: G.overtimeT, diff: G.diff.name,
-    gold: 0, goldRaw: Math.floor(G.gold), perks: perkSummary(), day: G.day, minis: G.runCt.minis, done: G.doneNow, newBest: false, saved: Save.ok
+    kind: kind, mode: 'story', kills: P.kills, level: P.level, time: G.t, won: won, extracted: extracted, overtime: G.overtimeT, diff: G.diff.name, op: opCfg().name,
+    gold: 0, lostOT: 0, goldRaw: Math.floor(G.gold), perks: perkSummary(), day: G.day, minis: G.runCt.minis, done: G.doneNow, newBest: false, saved: Save.ok
   };
   const ct = Save.data.meta.ct;
   res.newBest = Math.floor(G.t) > (ct.time || 0) && !won;
-  res.gold = bankRun(extracted);
+  res.gold = bankRun(extracted); res.lostOT = G.lostOT || 0;
   res.done = G.doneNow;
   G.timeScale = 1; G.hitStop = 0; G.slowmoT = 0; G.pendingLevels = 0;
   Input.mouse.down = false;
@@ -3986,15 +4138,16 @@ function applyScale() {
   let hp = 1 + sc.hpPerMin * min + sc.hpQuad * min * min;
   let dmg = Math.min(sc.dmgCap, 1 + sc.dmgPerMin * min);
   let spd = Math.min(sc.speedMax, 1 + sc.speedPerMin * min);
-  G.xpScale = Math.pow(hp, sc.xpPow) * G.pace;         // XP follows the normal curve only, so Overtime cannot be out-levelled
+  // XP follows the normal curve only. A shortened Operation speeds XP up to fit; Overtime runs at normal speed again.
+  G.xpScale = Math.pow(hp, sc.xpPow) * (G.overtime ? 1 : G.pace);
   if (G.overtime) {
-    const om = G.overtimeT / 60;
-    hp *= Math.pow(sc.overtimeHp, om);
+    const om = G.overtimeT / 60, e = om + sc.overtimeAccel * om * om;       // it accelerates: nobody outlasts it forever
+    hp *= Math.pow(sc.overtimeHp, e);
     spd = Math.min(sc.overtimeSpeedMax, spd + sc.overtimeSpeed * om);
-    dmg *= Math.pow(sc.overtimeDmg, om);
+    dmg *= Math.pow(sc.overtimeDmg, e);
   }
   G.hpMul = hp * d.hp * t.enemyHealth;
-  G.speedMul = spd;
+  G.speedMul = spd + (d.speed || 0);
   G.dmgMul = dmg * d.damage * t.enemyDamage;
 }
 const SIDE_NAMES = ['EAST', 'SOUTH', 'WEST', 'NORTH'];
@@ -4463,26 +4616,34 @@ function drawHUD(g, live) {
   medIcon(g, mx + ms / 2, y0 - 2 + ms / 2 + 1, ms * 0.62, has);
   if (!touch) txt(g, Input.mode === 'pad' ? 'L3+R3' : 'Q', mx + ms / 2, y0 + ms + 9 * s, 10 * s, F_MONO, '#8fa3c2', 'center');
   if (P.perks.shield) { g.strokeStyle = P.shieldCd <= 0 ? '#7fd0ff' : 'rgba(127,208,255,0.25)'; g.lineWidth = 2 * s; g.beginPath(); g.arc(mx + ms + 16 * s, y0 + 16 * s, 9 * s, 0, TAU); g.stroke(); }
-  // --- your build: gun and gadgets (orange/blue, gold once evolved), then stats (green) ---
-  const cw = 46 * s, ch = 20 * s, cg = 4 * s, wy = y0 + 42 * s, own = ownedWeapons();
+  // --- your build: gun and gadgets, each with the stat it needs to evolve; then your stats ---
+  // chip: [TAG  need]. need is grey while you lack the stat, green once you have it, CARD in gold when only the Access Card is missing.
+  const cw = 64 * s, ch = 20 * s, cg = 4 * s, wy = y0 + 42 * s, own = ownedWeapons();
   for (let i = 0; i < own.length; i++) {
-    const id = own[i], isGun = i === 0, lv = weaponLevel(id), evo = !!P.evo[id], cx = x0 + i * (cw + cg), ready = evoReady(id);
+    const id = own[i], isGun = i === 0, lv = weaponLevel(id), st = evoState(id), evo = st === 3, cx = x0 + i * (cw + cg), w = weaponCfg(id), has = (P.stats[w.evoStat] || 0) > 0;
     g.fillStyle = evo ? 'rgba(255,210,74,0.92)' : (isGun ? 'rgba(255,154,58,0.9)' : 'rgba(6,10,18,0.78)'); rr(g, cx, wy, cw, ch, 3 * s); g.fill();
-    if (!evo && !isGun) { g.strokeStyle = ready ? '#ffd24a' : 'rgba(127,208,255,0.6)'; g.lineWidth = ready ? 2 : 1; g.stroke(); }
-    txt(g, GUN_TAG[id], cx + cw / 2, wy + 14.5 * s, 12 * s, F_TITLE, evo || isGun ? '#1a0e00' : '#cfe9ff', 'center');
-    g.fillStyle = evo ? '#ffd24a' : (isGun ? '#ff9a3a' : '#7fd0ff');
-    for (let k = 0; k < lv; k++) g.fillRect(cx + 2 * s + k * 8.6 * s, wy + ch + 2 * s, 7 * s, 2.5 * s);
+    if (st === 2) { g.strokeStyle = Math.sin(G.time * 6) > 0 ? '#ffd24a' : '#fff1b8'; g.lineWidth = 2; g.stroke(); }
+    else if (!evo && !isGun) { g.strokeStyle = 'rgba(127,208,255,0.6)'; g.lineWidth = 1; g.stroke(); }
+    const dark = evo || isGun;
+    txt(g, GUN_TAG[id], cx + 5 * s, wy + 14.5 * s, 12 * s, F_TITLE, dark ? '#1a0e00' : '#cfe9ff', 'left');
+    if (evo) txt(g, 'EVO', cx + cw - 4 * s, wy + 13.5 * s, 9 * s, F_TITLE, '#5a3c00', 'right');
+    else if (st === 2) txt(g, 'CARD', cx + cw - 4 * s, wy + 13.5 * s, 9 * s, F_TITLE, dark ? '#3a1c00' : '#ffd24a', 'right');
+    else txt(g, '+' + STAT_TAG[w.evoStat], cx + cw - 4 * s, wy + 13.5 * s, 9 * s, F_TITLE, has ? (dark ? '#0d4a22' : '#7dffb0') : (dark ? 'rgba(40,20,0,0.55)' : 'rgba(200,215,235,0.5)'), 'right');
+    const mx = weaponMax(id);
+    g.fillStyle = evo || lv >= mx ? '#ffd24a' : (isGun ? '#ff9a3a' : '#7fd0ff');
+    for (let k = 0; k < lv; k++) g.fillRect(cx + 2 * s + k * 12.2 * s, wy + ch + 2 * s, 10.6 * s, 2.5 * s);
   }
   const sy2 = wy + ch + 9 * s, sw = 40 * s;
   for (let i = 0; i < P.statOrder.length; i++) {
-    const id = P.statOrder[i], cx = x0 + i * (sw + cg);
+    const id = P.statOrder[i], cx = x0 + i * (sw + cg), pair = EVO_BY_STAT[id], linked = pair && weaponLevel(pair) > 0 && !P.evo[pair];
     g.fillStyle = 'rgba(6,10,18,0.7)'; rr(g, cx, sy2, sw, 16 * s, 3 * s); g.fill();
+    if (linked) { g.fillStyle = '#ffd24a'; g.fillRect(cx + 3 * s, sy2 + 14.5 * s, sw - 6 * s, 1.5 * s); }      // gold line: this stat evolves a weapon you carry
     txt(g, STAT_TAG[id], cx + 4 * s, sy2 + 12 * s, 10 * s, F_TITLE, '#9fe8bd', 'left');
     txt(g, String(P.stats[id]), cx + sw - 4 * s, sy2 + 12 * s, 10 * s, F_MONO, '#7dffb0', 'right', 'alphabetic', 'bold');
   }
   const augs = Object.keys(P.perks);
   if (augs.length) { g.fillStyle = '#c58bff'; for (let i = 0; i < augs.length; i++) { g.beginPath(); g.arc(x0 + 5 * s + i * 13 * s, sy2 + 27 * s, 4 * s, 0, TAU); g.fill(); } }
-  if (P.asc) txt(g, 'ASC ' + P.asc, x0 + (augs.length ? augs.length * 13 * s + 8 * s : 0), sy2 + 31 * s, 11 * s, F_TITLE, '#ffd76a', 'left');
+  if (P.asc) txt(g, 'POWER ' + (P.ascD || 0) + '  VITALITY ' + (P.ascH || 0), x0 + (augs.length ? augs.length * 13 * s + 8 * s : 0), sy2 + 31 * s, 11 * s, F_TITLE, '#ffd76a', 'left');
   // --- top centre: the clock ---
   const boss = G.bossZ && !G.bossZ.dead ? G.bossZ : null, len = runLen();
   let label, clock, col = '#e8f1ff';
@@ -4527,6 +4688,7 @@ function drawHUD(g, live) {
   coinIcon(g, rx - gw - 22 * s, 27 * s, 10 * s);
   txt(g, 'KILLS ' + P.kills, rx, 62 * s, 13 * s, F_TITLE, 'rgba(190,205,228,0.85)', 'right');
   txt(g, G.diff.name, rx, 78 * s, 11 * s, F_TITLE, G.diffIdx === 0 ? 'rgba(125,255,176,0.8)' : (G.diffIdx === 1 ? '#ffd76a' : '#ff8a8a'), 'right');
+  if (G.overtime && G.goldOT >= 1) txt(g, 'AT RISK ' + Math.floor(G.goldOT * CONFIG.boss.overtimeLoss) + '. EXTRACT TO KEEP IT', rx, 93 * s, 10.5 * s, F_TITLE, Math.sin(G.time * 5) > 0 ? '#ff8a8a' : '#ffc2c2', 'right');
   // --- bottom: XP bar ---
   const need = xpForLevel(P.level), xh = 7 * s;
   g.fillStyle = 'rgba(6,10,18,0.85)'; g.fillRect(0, H - xh - 2, W, xh + 2);
@@ -4536,12 +4698,13 @@ function drawHUD(g, live) {
   if (Save.data.settings.fps) txt(g, Math.round(G.fps) + ' FPS' + (G.lean ? ' LEAN' : '') + '   Z ' + zombies.count + '   ORB ' + orbs.count, W - 12 * s, H - xh - 10 * s, 11 * s, F_MONO, '#9fd4ff', 'right');
   // --- off-screen arrows: bosses, Access Cards, the nearest crate, the lift once it is open ---
   for (let i = 0; i < zombies.count; i++) { const z = zombies.items[i]; if (!z.dead && z.boss) edgeArrow(g, z.x, z.y, '#ff6b6b', z.boss === 2 ? 'BOSS' : 'MINI', null); }
-  let crate = null, cd = 1e9;
+  let crate = null, cd = 1e9, card = null, kd = 1e9;
   for (let i = 0; i < pickups.count; i++) {
-    const p = pickups.items[i];
-    if (p.kind === 3) edgeArrow(g, p.x, p.y, '#ffd24a', 'CARD', null);
-    else if (p.kind === 4) { const d = Math.hypot(p.x - P.x, p.y - P.y); if (d < cd) { cd = d; crate = p; } }
+    const p = pickups.items[i], d = Math.hypot(p.x - P.x, p.y - P.y);
+    if (p.kind === 3) { if (d < kd) { kd = d; card = p; } }
+    else if (p.kind === 4 && d < cd) { cd = d; crate = p; }
   }
+  if (card) edgeArrow(g, card.x, card.y, '#ffd24a', 'CARD', null);
   if (crate) edgeArrow(g, crate.x, crate.y, '#d9a85a', 'CRATE', null);
   if (G.bossDead) edgeArrow(g, G.map.lift.cx, G.map.lift.cy, '#7dffb0', 'LIFT', null);
   // --- evolution banner ---
@@ -4647,7 +4810,7 @@ const Tune = {
     const self = this;
     const mk = function (tag, text, parent) { const e = document.createElement(tag); if (text) e.textContent = text; (parent || el).appendChild(e); return e; };
     mk('h2', 'TUNING');
-    mk('p', 'Thirteen general dials. They apply live, to everything. 1.00 is normal.');
+    mk('p', 'Fourteen general dials. They apply live, to everything. 1.00 is normal.');
     TUNABLES.forEach(function (t) {
       const row = mk('div'); row.className = 'row';
       const lab = mk('label', '', row);
@@ -4852,31 +5015,133 @@ const Codes = {
   }
 };
 
+// one line of text, shrunk to fit a width
+function fitTxt(g, str, x, y, size, maxW, fam, col, align, weight) {
+  g.font = font(size, fam, weight);
+  const w = g.measureText(str).width;
+  if (w > maxW && w > 0) size = Math.max(6, size * maxW / w);
+  txt(g, str, x, y, size, fam, col, align, 'alphabetic', weight);
+}
+// coloured pieces on one line: parts = [[text, colour], ...]. align 'center' or 'right' around x.
+function segTxt(g, parts, x, y, size, maxW, align) {
+  g.font = font(size, F_UI, '700');
+  let tot = 0;
+  for (let i = 0; i < parts.length; i++) tot += g.measureText(parts[i][0]).width;
+  if (tot > maxW && tot > 0) { size = Math.max(6, size * maxW / tot); g.font = font(size, F_UI, '700'); tot = 0; for (let i = 0; i < parts.length; i++) tot += g.measureText(parts[i][0]).width; }
+  let cx = align === 'right' ? x - tot : (align === 'left' ? x : x - tot / 2);
+  for (let i = 0; i < parts.length; i++) { txt(g, parts[i][0], cx, y, size, F_UI, parts[i][1], 'left', 'alphabetic', '700'); g.font = font(size, F_UI, '700'); cx += g.measureText(parts[i][0]).width; }
+}
+// < VALUE > picker used on the deploy screen
+function selector(g, id, x, y, w, h, label, value, col, onPrev, onNext, canPrev, canNext) {
+  const s = UI.s, aw = h * 1.05;
+  UI.button(g, id + 'L', '<', x, y, aw, h, onPrev, { center: true, size: h * 0.5, disabled: !canPrev });
+  UI.button(g, id + 'R', '>', x + w - aw, y, aw, h, onNext, { center: true, size: h * 0.5, disabled: !canNext });
+  g.fillStyle = 'rgba(12,18,30,0.86)'; rr(g, x + aw + 4 * s, y, w - aw * 2 - 8 * s, h, 4 * s); g.fill();
+  g.strokeStyle = 'rgba(80,104,146,0.5)'; g.lineWidth = 1.5; g.stroke();
+  spaced(g, label, x + aw + 14 * s, y + h * 0.36, h * 0.24, F_UI, '#8fa3c2', 1.2 * s, 'left', '700');
+  fitTxt(g, value, x + w / 2, y + h * 0.82, h * 0.44, w - aw * 2 - 30 * s, F_TITLE, col, 'center');
+}
+function nextLocked(kind) {      // the first challenge that still holds back something of this kind
+  for (let i = 0; i < CONFIG.challenges.length; i++) { const c = CONFIG.challenges[i]; if (!Save.data.meta.done[c.id] && c.unlock && kind(c.unlock)) return c; }
+  return null;
+}
+
+const GUIDE_PAGES = ['THE RUN', 'WEAPONS AND EVOLUTIONS', 'STATS', 'AUGMENTS', 'OPERATORS'];
+function drawGuide(g, tx, top, bottom, s) {
+  const pg = clamp(G.guidePage | 0, 0, GUIDE_PAGES.length - 1), w = W - tx * 2, y0 = top + 26 * s, hgt = bottom - y0 - 6 * s;
+  spaced(g, 'GUIDE ' + (pg + 1) + '/' + GUIDE_PAGES.length + '.  ' + GUIDE_PAGES[pg], tx, top + 14 * s, 12 * s, F_UI, '#9fb3d1', 1.6 * s, 'left', '700');
+  panel(g, tx, y0, w, hgt);
+  const px = tx + 14 * s, pw = w - 28 * s;
+  const rows = function (n) { const rh = Math.min(30 * s, (hgt - 14 * s) / n); return { rh: rh, fs: Math.min(13 * s, rh * 0.52), y: function (i) { return y0 + 8 * s + rh * (i + 0.68); } }; };
+  if (pg === 0) {
+    const L = [
+      ['MOVE', 'You only move. The gun and every gadget aim and fire by themselves.'],
+      ['LEVEL UP', 'Kills drop blue XP orbs. Each level you pick 1 of 3 cards.'],
+      ['BUILD', '1 gun, up to ' + gadgetSlots() + ' gadgets, up to ' + statSlots() + ' stats. Each goes to level 5.'],
+      ['EVOLVE', 'A weapon at level 5 + its matching stat + an ACCESS CARD = its final form.'],
+      ['ACCESS CARD', 'Mini bosses always drop one. Elites (the glowing ones) sometimes do.'],
+      ['MINI BOSS', 'One every ' + fmtTime(Math.round(runLen() * 0.2)) + '. Kill it and pick an AUGMENT (up to ' + CONFIG.augmentMax + ').'],
+      ['BOSS', 'Arrives at ' + fmtTime(runLen()) + '. Kill it and the lift opens: leave for +25% gold.'],
+      ['OVERTIME', 'Or stay for more gold. It gets tougher faster every minute. Die there and half of that gold is lost.'],
+      ['FULL BUILD', 'Then each level is POWER (damage x' + CONFIG.ascend + ') or VITALITY (health x' + CONFIG.ascend + '). Each costs 12% more XP.'],
+      ['SAFETY', 'Armor: hit x 100 / (100 + armor). No single hit takes over 60% of your max health.'],
+      ['RED CIRCLES', 'Get out before they fill: boss blasts, and from EXTREME up, elites that leap over walls at you.'],
+      ['AFTER', 'Gold buys the ARMORY. CHALLENGES unlock gear and operators. After EXTREME: THREAT 1, 2, 3...']
+    ], r = rows(L.length);
+    for (let i = 0; i < L.length; i++) {
+      txt(g, L[i][0], px, r.y(i), r.fs, F_TITLE, '#ffd24a', 'left');
+      fitTxt(g, L[i][1], px + 118 * s, r.y(i), r.fs, pw - 118 * s, F_UI, '#cfdcf0', 'left', '600');
+    }
+  } else if (pg === 1) {
+    const ids = CONFIG.gunOrder.concat(CONFIG.gadgetOrder), r = rows(ids.length + 1), c1 = px, c2 = px + pw * 0.2, c3 = px + pw * 0.56;
+    txt(g, 'WEAPON', c1, r.y(0), r.fs * 0.85, F_UI, '#8fa3c2', 'left', 'alphabetic', '700'); txt(g, 'WHAT IT DOES', c2, r.y(0), r.fs * 0.85, F_UI, '#8fa3c2', 'left', 'alphabetic', '700'); txt(g, 'AT LEVEL 5, EVOLVES WITH', c3, r.y(0), r.fs * 0.85, F_UI, '#8fa3c2', 'left', 'alphabetic', '700');
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i], wv = weaponCfg(id), un = isUnlocked(id), isGun = !!CONFIG.guns[id], y = r.y(i + 1);
+      fitTxt(g, wv.name, c1, y, r.fs, pw * 0.19, F_TITLE, un ? (isGun ? '#ffb97a' : '#9fd4ff') : '#6b7890', 'left');
+      fitTxt(g, un ? wv.pitch : 'Locked: ' + unlockHint(id), c2, y, r.fs * 0.92, pw * 0.35, F_UI, un ? '#cfdcf0' : '#ffb07a', 'left', '600');
+      segTxt(g, [[CONFIG.stats[wv.evoStat].name, isUnlocked(wv.evoStat) ? '#7dffb0' : '#ffb07a'], ['  +  ACCESS CARD  =  ', '#8fa3c2'], [wv.evo.name, '#ffd24a']], c3, y, r.fs * 0.92, pw * 0.44, 'left');
+    }
+  } else if (pg === 2) {
+    const ids = CONFIG.statOrder, r = rows(ids.length + 1), c1 = px, c2 = px + pw * 0.17, c3 = px + pw * 0.5, c4 = px + pw * 0.74;
+    txt(g, 'STAT', c1, r.y(0), r.fs * 0.85, F_UI, '#8fa3c2', 'left', 'alphabetic', '700'); txt(g, 'PER LEVEL (5 LEVELS)', c2, r.y(0), r.fs * 0.85, F_UI, '#8fa3c2', 'left', 'alphabetic', '700');
+    txt(g, 'WORKS ON', c3, r.y(0), r.fs * 0.85, F_UI, '#8fa3c2', 'left', 'alphabetic', '700'); txt(g, 'EVOLVES', c4, r.y(0), r.fs * 0.85, F_UI, '#8fa3c2', 'left', 'alphabetic', '700');
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i], d = CONFIG.stats[id], un = isUnlocked(id), y = r.y(i + 1), wid = EVO_BY_STAT[id];
+      fitTxt(g, d.name, c1, y, r.fs, pw * 0.16, F_TITLE, un ? '#9fe8bd' : '#6b7890', 'left');
+      fitTxt(g, un ? statLine(id, 1) + '. ' + d.text : 'Locked: ' + unlockHint(id), c2, y, r.fs * 0.9, pw * 0.32, F_UI, un ? '#cfdcf0' : '#ffb07a', 'left', '600');
+      const on = d.boosts === 'all' ? 'Every weapon' : (d.boosts === 'you' ? 'You' : d.boosts.map(function (k) { return GUN_TAG[k]; }).join(' '));
+      fitTxt(g, on, c3, y, r.fs * 0.9, pw * 0.23, F_UI, d.boosts === 'you' ? '#8fa3c2' : '#cfdcf0', 'left', '600');
+      fitTxt(g, wid ? weaponCfg(wid).name : 'nothing', c4, y, r.fs * 0.9, pw * 0.26, F_UI, wid ? '#ffd24a' : '#6b7890', 'left', '700');
+    }
+  } else if (pg === 3) {
+    const ids = Object.keys(CONFIG.augments), r = rows(ids.length + 1);
+    fitTxt(g, 'Kill a mini boss, pick 1 of 3. Up to ' + CONFIG.augmentMax + ' per run. They last the whole run.', px, r.y(0), r.fs * 0.9, pw, F_UI, '#8fa3c2', 'left', '700');
+    for (let i = 0; i < ids.length; i++) {
+      const a = CONFIG.augments[ids[i]], y = r.y(i + 1);
+      fitTxt(g, a.name.toUpperCase(), px, y, r.fs, pw * 0.2, F_TITLE, '#c58bff', 'left');
+      segTxt(g, [[a.text.join(' '), '#cfdcf0'], [a.bad ? '   ' + a.bad.join(' ') : '', '#ff7a7a']], px + pw * 0.22, y, r.fs * 0.92, pw * 0.78, 'left');
+    }
+  } else {
+    const ids = CONFIG.operatorOrder, r = rows(ids.length + 2);
+    fitTxt(g, 'Who you send in. One passive each. Pick on the deploy screen. Challenges unlock them.', px, r.y(0), r.fs * 0.9, pw, F_UI, '#8fa3c2', 'left', '700');
+    for (let i = 0; i < ids.length; i++) {
+      const o = CONFIG.operators[ids[i]], un = isUnlocked(ids[i]), y = r.y(i + 1), wins = Save.data.meta.ct['ow_' + ids[i]] || 0;
+      g.fillStyle = o.col[0]; g.fillRect(px, y - r.fs * 0.8, r.fs * 0.5, r.fs); g.fillStyle = o.col[1]; g.fillRect(px + r.fs * 0.5, y - r.fs * 0.8, r.fs * 0.5, r.fs);
+      fitTxt(g, o.name, px + r.fs * 1.5, y, r.fs, pw * 0.18, F_TITLE, un ? '#e8eef8' : '#6b7890', 'left');
+      fitTxt(g, o.text, px + pw * 0.24, y, r.fs * 0.92, pw * 0.46, F_UI, '#cfdcf0', 'left', '600');
+      fitTxt(g, un ? (wins ? wins + ' boss kill' + (wins > 1 ? 's' : '') : 'unlocked') : 'Locked: ' + unlockHint(ids[i]), px + pw * 0.72, y, r.fs * 0.88, pw * 0.28, F_UI, un ? '#7dffb0' : '#ffb07a', 'left', '700');
+    }
+  }
+}
+
 function drawMenu(g) {
   const s = UI.s, sd = Save.data, meta = sd.meta, st = sd.settings;
   drawSkyline(g, G.time, SKY_NIGHT);
   const tx = Math.max(26 * s, W * 0.07), big = G.menu === 'main';
-  const size = big ? Math.min(118 * s, W * 0.125) : Math.min(54 * s, W * 0.07), ty = big ? Math.max(size + 14 * s, H * 0.27) : size + 14 * s;
+  const size = big ? Math.min(118 * s, W * 0.125) : Math.min(54 * s, W * 0.07), ty = big ? Math.max(size + 14 * s, H * 0.25) : size + 14 * s;
   drawTitle(g, tx, ty, size);
   const rightX = W - Math.max(26 * s, W * 0.06);
   goldBadge(g, rightX, 14 * s, s);
   const bw = 310 * s;
   if (G.menu === 'main') {
-    spaced(g, 'V4   SURVIVE 15 MINUTES. KILL THE BOSS. TAKE THE LIFT.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
-    const by0 = ty + size * 0.16 + 46 * s, bh = Math.min(52 * s, (H - by0 - 34 * s) / 4 - 8 * s), gap = 8 * s;
+    spaced(g, 'V5   SURVIVE 15 MINUTES. KILL THE BOSS. TAKE THE LIFT.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
+    const by0 = ty + size * 0.16 + 44 * s, gap = 7 * s, bh = Math.min(50 * s, (H - by0 - 34 * s) / 5 - gap);
     let open = 0;
     for (let i = 0; i < CONFIG.armory.length; i++) { const a = CONFIG.armory[i]; if (metaLv(a.id) < a.max && meta.gold >= armoryCost(a)) open++; }
     let done = 0;
     for (let i = 0; i < CONFIG.challenges.length; i++) if (meta.done[CONFIG.challenges[i].id]) done++;
-    UI.button(g, 'play', 'PLAY', tx, by0, bw, bh, function () { G.menu = 'deploy'; UI.focus = 0; }, { right: 'RUN ' + (sd.runs + 1), rightCol: '#ffd76a' });
+    UI.button(g, 'play', 'PLAY', tx, by0, bw, bh, function () { G.menu = 'deploy'; UI.focus = 0; }, { right: diffAt(clamp(st.difficulty | 0, 0, maxDifficulty())).name, rightCol: '#ffd76a' });
     UI.button(g, 'armory', 'ARMORY', tx, by0 + (bh + gap), bw, bh, function () { G.menu = 'armory'; UI.focus = 0; }, { right: open ? open + ' TO BUY' : '', rightCol: '#7dffb0' });
-    UI.button(g, 'chal', 'CHALLENGES', tx, by0 + (bh + gap) * 2, bw, bh, function () { G.menu = 'challenges'; UI.focus = 0; }, { right: done + '/' + CONFIG.challenges.length });
-    UI.button(g, 'settings', 'SETTINGS', tx, by0 + (bh + gap) * 3, bw, bh, function () { G.menu = 'settings'; UI.focus = 0; });
+    UI.button(g, 'chal', 'CHALLENGES', tx, by0 + (bh + gap) * 2, bw, bh, function () { G.menu = 'challenges'; G.chalPage = 0; UI.focus = 0; }, { right: done + '/' + CONFIG.challenges.length });
+    UI.button(g, 'guide', 'GUIDE', tx, by0 + (bh + gap) * 3, bw, bh, function () { G.menu = 'guide'; G.guidePage = 0; UI.focus = 0; }, { right: 'HOW IT WORKS', size: bh * 0.5 });
+    UI.button(g, 'settings', 'SETTINGS', tx, by0 + (bh + gap) * 4, bw, bh, function () { G.menu = 'settings'; UI.focus = 0; });
     // records
     const pw = Math.min(330 * s, W - tx - bw - 50 * s), px = rightX - pw, py = by0, ct = meta.ct;
     if (pw > 190 * s) {
-      const rows = [['Boss kills', sd.wins > 0 ? String(sd.wins) : '--'], ['Longest run', fmtRec(ct.time, 'time')], ['Highest level', fmtRec(ct.level)], ['Zombies killed', fmtRec(ct.kills)],
-        ['Mini bosses killed', fmtRec(ct.minis)], ['Longest Overtime', fmtRec(ct.overtime, 'time')]];
+      let ops = 0;
+      CONFIG.operatorOrder.forEach(function (id) { if (isUnlocked(id)) ops++; });
+      const rows = [['Highest cleared', meta.maxDiff > 0 ? diffAt(meta.maxDiff - 1).name : '--'], ['Boss kills', ct.wins > 0 ? String(ct.wins) : '--'], ['Highest level', fmtRec(ct.lv5)],
+        ['Longest Overtime', fmtRec(ct.ot5, 'time')], ['Zombies killed', fmtRec(ct.kills)], ['Operators', ops + ' / ' + CONFIG.operatorOrder.length]];
       const lh = 22 * s, ph = 46 * s + rows.length * lh;
       panel(g, px, py, pw, ph);
       spaced(g, 'RECORDS', px + 16 * s, py + 27 * s, 18 * s, F_TITLE, '#eef2f8', 1.5 * s, 'left');
@@ -4893,34 +5158,43 @@ function drawMenu(g) {
   const top = ty + 22 * s, bh = 40 * s, backY = H - bh - 14 * s;
   const back = function () { UI.button(g, 'mBack', 'BACK', tx, backY, 150 * s, bh, function () { G.menu = 'main'; UI.focus = 0; }, { size: bh * 0.46 }); };
   if (G.menu === 'deploy') {
-    spaced(g, 'CHOOSE YOUR GUN', tx, top + 14 * s, 13 * s, F_UI, '#9fb3d1', 2 * s, 'left', '700');
-    const order = CONFIG.gunOrder, gap = 12 * s, cw = Math.min(250 * s, (W - tx * 2 - gap * (order.length - 1)) / order.length), chh = Math.min(170 * s, H * 0.34), cy = top + 24 * s;
-    let cur = CONFIG.guns[st.gun] && isUnlocked(st.gun) ? st.gun : 'pistol';
+    // operator and threat pickers sit above the buttons; the gun cards take the room that is left
+    const selH = Math.min(44 * s, H * 0.12), selGap = 16 * s, selW = (W - tx * 2 - selGap) / 2;
+    spaced(g, 'CHOOSE YOUR GUN', tx, top + 12 * s, 12 * s, F_UI, '#9fb3d1', 2 * s, 'left', '700');
+    const order = CONFIG.gunOrder, gap = 12 * s, cw = Math.min(300 * s, (W - tx * 2 - gap * (order.length - 1)) / order.length), cy = top + 20 * s;
+    const chh = clamp(backY - selH - 36 * s - cy, 60 * s, 128 * s), selY = cy + chh + 14 * s;
+    const cur = CONFIG.guns[st.gun] && isUnlocked(st.gun) ? st.gun : 'pistol';
+    const fs = Math.min(12.5 * s, chh * 0.105), lh = fs * 1.3;
     for (let i = 0; i < order.length; i++) {
       const id = order[i], d = CONFIG.guns[id], un = isUnlocked(id), x = tx + i * (cw + gap), on = id === cur;
       const b = UI.region('gun_' + id, x, cy, cw, chh, (function (k) { return function () { if (isUnlocked(k)) { st.gun = k; Save.write(); } else Sfx.play('deny'); }; })(id), { quiet: false });
       g.fillStyle = on ? 'rgba(46,34,16,0.95)' : (b.hover || b.focused ? 'rgba(28,40,64,0.95)' : 'rgba(12,18,30,0.88)'); rr(g, x, cy, cw, chh, 6 * s); g.fill();
       g.strokeStyle = on ? '#ff9a3a' : 'rgba(80,104,146,0.5)'; g.lineWidth = on ? 2.5 : 1.5; g.stroke();
       g.save(); if (!un) g.globalAlpha = 0.45;
-      txt(g, d.name, x + 14 * s, cy + 30 * s, 22 * s, F_TITLE, on ? '#ffd9b0' : '#e8eef8', 'left');
-      g.font = font(12.5 * s, F_UI, '600');
-      let ly = cy + 50 * s;
+      txt(g, d.name, x + 14 * s, cy + fs * 2.1, fs * 1.7, F_TITLE, on ? '#ffd9b0' : '#e8eef8', 'left');
+      let ly = cy + fs * 3.7;
+      g.font = font(fs, F_UI, '600');
       const wl = wrapText(g, un ? d.pitch : 'LOCKED. ' + unlockHint(id), cw - 28 * s);
-      for (let q = 0; q < wl.length; q++) { txt(g, wl[q], x + 14 * s, ly, 12.5 * s, F_UI, un ? '#b6c6de' : '#ffb07a', 'left', 'alphabetic', '600'); ly += 16 * s; }
+      for (let q = 0; q < wl.length && q < 2; q++) { txt(g, wl[q], x + 14 * s, ly, fs, F_UI, un ? '#b6c6de' : '#ffb07a', 'left', 'alphabetic', '600'); ly += lh; }
       if (un) {
-        ly += 4 * s;
-        txt(g, 'Damage ' + d.damage + (d.pellets > 1 ? ' x' + d.pellets : '') + '   ' + d.fireRate.toFixed(1) + '/s   Range ' + d.range, x + 14 * s, ly, 11.5 * s, F_MONO, '#8fa3c2', 'left'); ly += 16 * s;
-        const el = wrapText(g, 'Evolves into ' + d.evo.name + ' with ' + CONFIG.stats[d.evoStat].name, cw - 28 * s);
-        g.font = font(11.5 * s, F_UI, '600');
-        for (let q = 0; q < el.length; q++) { txt(g, el[q], x + 14 * s, ly, 11.5 * s, F_UI, '#ffd24a', 'left', 'alphabetic', '600'); ly += 15 * s; }
+        fitTxt(g, 'Damage ' + d.damage + (d.pellets > 1 ? ' x' + d.pellets : '') + '   ' + d.fireRate.toFixed(1) + '/s   Range ' + d.range, x + 14 * s, ly + 2 * s, fs * 0.92, cw - 28 * s, F_MONO, '#8fa3c2', 'left'); ly += lh + 2 * s;
+        segTxt(g, [['L5 + ', '#8fa3c2'], [CONFIG.stats[d.evoStat].name, isUnlocked(d.evoStat) ? '#7dffb0' : '#ffb07a'], [' + CARD = ', '#8fa3c2'], [d.evo.name, '#ffd24a']], x + 14 * s, ly, fs * 0.95, cw - 28 * s, 'left');
       }
       g.restore();
     }
-    const dy = cy + chh + 14 * s, dn = CONFIG.difficulty, maxD = maxDifficulty(), dv = clamp(st.difficulty | 0, 0, maxD);
-    UI.button(g, 'sDiff', 'DIFFICULTY', tx, dy, bw, bh, function () { st.difficulty = (dv + 1) % (maxD + 1); Save.write(); },
-      { right: dn[dv].name, rightCol: dv === 0 ? '#7dffb0' : (dv === 1 ? '#ffd76a' : '#ff8a8a'), size: bh * 0.46 });
-    txt(g, maxD < 1 ? 'Kill the boss on STORY to unlock HARD (more gold).' : 'Gold x' + dn[dv].gold.toFixed(1) + '. Zombie health x' + dn[dv].hp.toFixed(1) + ', damage x' + dn[dv].damage.toFixed(2) + '.', tx + bw + 14 * s, dy + bh * 0.62, 12 * s, F_UI, '#9fb3d1', 'left');
-    UI.button(g, 'deployGo', 'DEPLOY', W - tx - 220 * s, backY - 6 * s, 220 * s, bh + 6 * s, function () { startRun(); }, { center: true, accent: '#7dffb0' });
+    // operator
+    const ops = CONFIG.operatorOrder.filter(isUnlocked), oi = Math.max(0, ops.indexOf(curOperator())), op = CONFIG.operators[ops[oi]];
+    selector(g, 'sOp', tx, selY, selW, selH, 'OPERATOR ' + (oi + 1) + '/' + ops.length, op.name, '#e8eef8',
+      function () { st.operator = ops[(oi + ops.length - 1) % ops.length]; Save.write(); }, function () { st.operator = ops[(oi + 1) % ops.length]; Save.write(); }, ops.length > 1, ops.length > 1);
+    const nl = ops.length < CONFIG.operatorOrder.length ? nextLocked(function (u) { return !!CONFIG.operators[u]; }) : null;
+    fitTxt(g, op.text + (nl ? '.   Next operator: ' + nl.text : ''), tx + 2, selY + selH + 15 * s, 11.5 * s, selW, F_UI, '#9fb3d1', 'left', '600');
+    // difficulty and the Threat ladder
+    const maxD = maxDifficulty(), dv = clamp(st.difficulty | 0, 0, maxD), dd = diffAt(dv), dx0 = tx + selW + selGap;
+    selector(g, 'sDiff', dx0, selY, selW, selH, 'DIFFICULTY', dd.name, dv === 0 ? '#7dffb0' : (dv === 1 ? '#ffd76a' : '#ff8a8a'),
+      function () { st.difficulty = Math.max(0, dv - 1); Save.write(); }, function () { st.difficulty = Math.min(maxD, dv + 1); Save.write(); }, dv > 0, dv < maxD);
+    fitTxt(g, 'Zombie health x' + dd.hp.toFixed(1) + ', damage x' + dd.damage.toFixed(2) + ', gold x' + dd.gold.toFixed(1) + (dv === maxD ? '.   Kill the boss here to open ' + diffAt(maxD + 1).name : ''),
+      dx0 + 2, selY + selH + 15 * s, 11.5 * s, selW, F_UI, '#9fb3d1', 'left', '600');
+    UI.button(g, 'deployGo', 'DEPLOY', W - tx - 220 * s, backY - 2 * s, 220 * s, bh + 2 * s, function () { startRun(); }, { center: true, accent: '#7dffb0' });
     back();
     return;
   }
@@ -4934,9 +5208,11 @@ function drawMenu(g) {
       const b = UI.region('arm_' + a.id, x, y, cw, rh, (function (k) { return function () { buyArmory(k); }; })(a), { quiet: true });
       g.fillStyle = b.hover || b.focused ? 'rgba(28,40,64,0.95)' : 'rgba(12,18,30,0.88)'; rr(g, x, y, cw, rh, 5 * s); g.fill();
       g.strokeStyle = can ? '#7dffb0' : 'rgba(80,104,146,0.5)'; g.lineWidth = 1.5; g.stroke();
-      txt(g, a.name, x + 12 * s, y + rh * 0.42, Math.min(17 * s, rh * 0.32), F_TITLE, '#e8eef8', 'left');
-      txt(g, a.text + (a.max > 1 ? ' each' : ''), x + 12 * s, y + rh * 0.78, Math.min(11.5 * s, rh * 0.22), F_UI, '#9fb3d1', 'left');
-      for (let k = 0; k < a.max; k++) { g.fillStyle = k < lv ? '#7dffb0' : 'rgba(255,255,255,0.16)'; g.fillRect(x + cw - 12 * s - (a.max - k) * 11 * s, y + rh * 0.2, 8 * s, 8 * s); }
+      const pipStep = Math.min(11 * s, (cw * 0.42) / a.max), pipW = pipStep * 0.74;
+      fitTxt(g, a.name, x + 12 * s, y + rh * 0.42, Math.min(17 * s, rh * 0.32), cw - 30 * s - pipStep * a.max, F_TITLE, '#e8eef8', 'left');
+      const tot = a.stat ? ' (now ' + (a.per < 0.01 ? '+' + (lv * a.per * 100).toFixed(2) + '%' : (a.per < 1 ? '+' + Math.round(lv * a.per * 100) + '%' : '+' + lv * a.per)) + ')' : (a.id === 'gold' ? ' (now +' + Math.round(lv * a.per * 100) + '%)' : '');
+      fitTxt(g, a.text + (a.max > 1 ? ' each' : '') + (lv ? tot : ''), x + 12 * s, y + rh * 0.78, Math.min(11.5 * s, rh * 0.22), cw * 0.66, F_UI, '#9fb3d1', 'left');
+      for (let k = 0; k < a.max; k++) { g.fillStyle = k < lv ? '#7dffb0' : 'rgba(255,255,255,0.16)'; g.fillRect(x + cw - 12 * s - (a.max - k) * pipStep, y + rh * 0.2, pipW, 8 * s); }
       txt(g, maxed ? 'MAX' : String(cost), x + cw - 12 * s, y + rh * 0.8, Math.min(15 * s, rh * 0.28), F_MONO, maxed ? '#7dffb0' : (can ? '#ffd76a' : '#8a7a5a'), 'right', 'alphabetic', 'bold');
       if (!maxed) coinIcon(g, x + cw - 20 * s - String(cost).length * 9.2 * s, y + rh * 0.8 - 5 * s, 5 * s);
     }
@@ -4945,8 +5221,13 @@ function drawMenu(g) {
     return;
   }
   if (G.menu === 'challenges') {
-    spaced(g, 'CHALLENGES. DO IT ONCE, KEEP THE REWARD', tx, top + 14 * s, 12 * s, F_UI, '#9fb3d1', 1.6 * s, 'left', '700');
-    const list = CONFIG.challenges, cols = 2, gap = 6 * s, cw = (W - tx * 2 - gap) / cols, rows = Math.ceil(list.length / cols);
+    // what is left to do comes first; 12 to a page
+    const all = CONFIG.challenges.filter(function (c) { return !meta.done[c.id]; }).concat(CONFIG.challenges.filter(function (c) { return !!meta.done[c.id]; }));
+    const per = 12, pages = Math.max(1, Math.ceil(all.length / per)), pg = clamp(G.chalPage | 0, 0, pages - 1), list = all.slice(pg * per, pg * per + per);
+    let doneN = 0;
+    for (let i = 0; i < all.length; i++) if (meta.done[all[i].id]) doneN++;
+    spaced(g, 'CHALLENGES ' + doneN + '/' + all.length + '. DO IT ONCE, KEEP THE REWARD.   PAGE ' + (pg + 1) + '/' + pages, tx, top + 14 * s, 12 * s, F_UI, '#9fb3d1', 1.6 * s, 'left', '700');
+    const cols = 2, gap = 6 * s, cw = (W - tx * 2 - gap) / cols, rows = per / cols;
     const rh = Math.min(40 * s, (backY - top - 34 * s) / rows - gap), y0 = top + 26 * s;
     for (let i = 0; i < list.length; i++) {
       const c = list[i], done = !!meta.done[c.id], x = tx + (i % cols) * (cw + gap), y = y0 + Math.floor(i / cols) * (rh + gap);
@@ -4955,11 +5236,21 @@ function drawMenu(g) {
       g.fillStyle = done ? 'rgba(125,255,176,0.16)' : 'rgba(127,180,255,0.14)'; g.fillRect(x, y, cw * f, rh);
       g.fillStyle = done ? '#7dffb0' : '#3a4a63'; g.fillRect(x, y, 4 * s, rh);
       const fs = Math.min(13.5 * s, rh * 0.36);
-      txt(g, c.text, x + 12 * s, y + rh * 0.44, fs, F_TITLE, done ? '#bfe9c8' : '#e8eef8', 'left');
-      txt(g, c.unlock ? 'Unlocks ' + c.reward : '+' + c.gold + ' gold', x + 12 * s, y + rh * 0.82, fs * 0.82, F_UI, '#ffd24a', 'left');
-      const isTime = c.need[0] === 'time' || c.need[0] === 'overtime';
+      fitTxt(g, c.text, x + 12 * s, y + rh * 0.44, fs, cw * 0.7, F_TITLE, done ? '#bfe9c8' : '#e8eef8', 'left');
+      fitTxt(g, c.unlock ? 'Unlocks ' + c.reward : '+' + c.gold + ' gold', x + 12 * s, y + rh * 0.82, fs * 0.82, cw * 0.7, F_UI, '#ffd24a', 'left');
+      const isTime = c.need[0] === 'time' || c.need[0] === 'overtime' || c.need[0] === 'ot5';
       txt(g, done ? 'DONE' : (isTime ? fmtTime(have) + ' / ' + fmtTime(c.need[1]) : have + ' / ' + c.need[1]), x + cw - 10 * s, y + rh * 0.62, fs * 0.9, F_MONO, done ? '#7dffb0' : '#9fb3d1', 'right', 'alphabetic', 'bold');
     }
+    UI.button(g, 'chPrev', '< PREV', W - tx - 250 * s, backY, 120 * s, bh, function () { G.chalPage = Math.max(0, pg - 1); }, { size: bh * 0.4, center: true, disabled: pg <= 0 });
+    UI.button(g, 'chNext', 'NEXT >', W - tx - 120 * s, backY, 120 * s, bh, function () { G.chalPage = Math.min(pages - 1, pg + 1); }, { size: bh * 0.4, center: true, disabled: pg >= pages - 1 });
+    back();
+    return;
+  }
+  if (G.menu === 'guide') {
+    const pg = clamp(G.guidePage | 0, 0, GUIDE_PAGES.length - 1);
+    drawGuide(g, tx, top, backY - 6 * s, s);
+    UI.button(g, 'gPrev', '< PREV', W - tx - 250 * s, backY, 120 * s, bh, function () { G.guidePage = Math.max(0, pg - 1); }, { size: bh * 0.4, center: true, disabled: pg <= 0 });
+    UI.button(g, 'gNext', 'NEXT >', W - tx - 120 * s, backY, 120 * s, bh, function () { G.guidePage = Math.min(GUIDE_PAGES.length - 1, pg + 1); }, { size: bh * 0.4, center: true, disabled: pg >= GUIDE_PAGES.length - 1 });
     back();
     return;
   }
@@ -5032,6 +5323,7 @@ function drawPause(g) {
   const px = x + bw + 30 * s, pw = W - px - Math.max(24 * s, W * 0.06), py = 24 * s, ph = H - 48 * s;
   panel(g, px, py, pw, ph);
   spaced(g, 'YOUR BUILD', px + 16 * s, py + 26 * s, 17 * s, F_TITLE, '#eef2f8', 1.5 * s, 'left');
+  txt(g, opCfg().name + '   ' + G.diff.name, px + pw - 16 * s, py + 25 * s, 12 * s, F_TITLE, '#8fa3c2', 'right');
   const rows = statRows(), colW = pw / 2 - 20 * s, lh = Math.min(19 * s, (ph * 0.5 - 30 * s) / Math.ceil(rows.length / 2));
   for (let i = 0; i < rows.length; i++) {
     const cx = px + 16 * s + (i % 2) * (colW + 8 * s), ry = py + 48 * s + Math.floor(i / 2) * lh;
@@ -5042,10 +5334,11 @@ function drawPause(g) {
   g.fillStyle = 'rgba(255,255,255,0.07)'; g.fillRect(px + 16 * s, ly - 12 * s, pw - 32 * s, 1);
   const own = ownedWeapons(), wl = Math.min(18 * s, (py + ph - ly - 8 * s) / (own.length + Object.keys(P.perks).length + 1.5));
   for (let i = 0; i < own.length; i++) {
-    const id = own[i], w = weaponCfg(id), evo = !!P.evo[id], lv = weaponLevel(id), ready = evoReady(id);
-    txt(g, evo ? w.evo.name : w.name + '  L' + lv, px + 16 * s, ly, Math.min(13 * s, wl * 0.72), F_TITLE, evo ? '#ffd24a' : (i === 0 ? '#ffb97a' : '#9fd4ff'), 'left');
-    const need = evo ? 'evolved' : (ready ? 'READY: find an Access Card' : 'evolves at L5 with ' + CONFIG.stats[w.evoStat].name + ((P.stats[w.evoStat] || 0) > 0 ? ' (have it)' : ''));
-    txt(g, need, px + pw - 16 * s, ly, Math.min(11.5 * s, wl * 0.62), F_UI, ready ? '#ffd24a' : '#8fa3c2', 'right');
+    const id = own[i], w = weaponCfg(id), evo = !!P.evo[id], lv = weaponLevel(id), ready = evoReady(id), mx = weaponMax(id), has = (P.stats[w.evoStat] || 0) > 0;
+    fitTxt(g, evo ? w.evo.name : w.name + '  L' + lv, px + 16 * s, ly, Math.min(13 * s, wl * 0.72), pw * 0.36, F_TITLE, evo ? '#ffd24a' : (i === 0 ? '#ffb97a' : '#9fd4ff'), 'left');
+    // green = you have that part, grey = still missing
+    segTxt(g, evo ? [['EVOLVED', '#ffd24a']] : [['L' + lv + '/' + mx, lv >= mx ? '#7dffb0' : '#8fa3c2'], ['  +  ', '#5f708c'], [CONFIG.stats[w.evoStat].name, has ? '#7dffb0' : '#8fa3c2'], ['  +  ', '#5f708c'],
+      ['ACCESS CARD', ready ? '#ffd24a' : '#8fa3c2'], ['  =  ' + w.evo.name, ready ? '#ffd24a' : '#b9a36a']], px + pw - 16 * s, ly, Math.min(11 * s, wl * 0.6), pw * 0.58, 'right');
     ly += wl;
   }
   const augs = Object.keys(P.perks);
@@ -5138,9 +5431,9 @@ function drawCards(g) {
       g.fillStyle = 'rgba(255,255,255,0.08)'; rr(g, x + cw - pd - 22 * s, cy + 14 * s, 22 * s, 22 * s, 4 * s); g.fill();
       txt(g, String(i + 1), x + cw - pd - 11 * s, cy + 30 * s, 14 * s, F_MONO, '#dbe6f7', 'center', 'alphabetic', 'bold');
     }
-    const ir = Math.min(28 * s, ch * 0.09);
-    catIcon(g, p.cat, x + cw / 2, cy + 46 * s + ir, ir, col);
-    let ly = cy + 46 * s + ir * 2 + 32 * s;
+    const ir = Math.min(22 * s, ch * 0.075);
+    catIcon(g, p.cat, x + cw / 2, cy + 44 * s + ir, ir, col);
+    let ly = cy + 44 * s + ir * 2 + 30 * s;
     g.font = font(24 * s, F_TITLE);
     const nameLines = wrapText(g, p.name.toUpperCase(), cw - pd * 2);
     for (let k = 0; k < nameLines.length; k++) { txt(g, nameLines[k], x + cw / 2, ly, 24 * s, F_TITLE, '#ffffff', 'center'); ly += 26 * s; }
@@ -5148,8 +5441,8 @@ function drawCards(g) {
     const lines = p.lines;
     g.font = font(13.5 * s, F_UI, '600');
     for (let k = 0; k < lines.length; k++) {
-      const wl = wrapText(g, lines[k], cw - pd * 2), evoLine = lines[k].indexOf('Evolves') !== -1 || lines[k].indexOf('evolve') !== -1;
-      for (let q = 0; q < wl.length; q++) { txt(g, wl[q], x + cw / 2, ly, 13.5 * s, F_UI, evoLine ? '#ffd98a' : '#cfdcf0', 'center', 'alphabetic', '600'); ly += 18 * s; }
+      const wl = wrapText(g, lines[k], cw - pd * 2);
+      for (let q = 0; q < wl.length; q++) { txt(g, wl[q], x + cw / 2, ly, 13.5 * s, F_UI, '#cfdcf0', 'center', 'alphabetic', '600'); ly += 18 * s; }
     }
     if (p.bad) {
       g.font = font(13.5 * s, F_UI, '700');
@@ -5158,7 +5451,30 @@ function drawCards(g) {
         for (let q = 0; q < wl.length; q++) { txt(g, wl[q], x + cw / 2, ly, 13.5 * s, F_UI, '#ff5a5a', 'center', 'alphabetic', '700'); ly += 18 * s; }
       }
     }
-    g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(x + pd, cy + ch - 40 * s, cw - pd * 2, 1);
+    // the footer: what this card means for evolutions and for the rest of your build
+    const foot = [];
+    if (p.evo) {
+      const e = p.evo;
+      if (e.done) foot.push([['EVOLVED: ' + e.name, '#ffd24a']]);
+      else {
+        foot.push([['EVOLVES INTO ', '#b9a36a'], [e.name, '#ffd24a']]);
+        foot.push([['LEVEL 5', e.atMax ? '#7dffb0' : '#8fa3c2'], ['  +  ', '#5f708c'], [e.stat + (e.locked ? ' (LOCKED)' : ''), e.hasStat ? '#7dffb0' : (e.locked ? '#ff9a7a' : '#8fa3c2')], ['  +  ', '#5f708c'], ['ACCESS CARD', '#8fa3c2']]);
+      }
+    } else if (p.kind === 'stat') {
+      const bz = p.boosts, ef = p.evoFor;
+      if (bz.all) foot.push([['BOOSTS EVERY WEAPON YOU CARRY', '#7dffb0']]);
+      else if (bz.you) foot.push([['BOOSTS YOU, NOT YOUR WEAPONS', '#8fa3c2']]);
+      else if (!bz.yes.length) foot.push([['NOTHING YOU CARRY USES IT YET', '#ff9a7a']]);
+      else foot.push([['BOOSTS ' + bz.yes.join(' '), '#7dffb0'], [bz.no.length ? '    NOT ' + bz.no.join(' ') : '', '#8fa3c2']]);
+      if (!ef) foot.push([['EVOLVES NOTHING', '#5f708c']]);
+      else if (ef.owned && ef.done) foot.push([['YOUR ' + ef.weapon + ' IS ALREADY EVOLVED', '#8fa3c2']]);
+      else if (ef.owned) foot.push([['EVOLVES YOUR ' + ef.weapon + ' INTO ', '#b9a36a'], [ef.evoName, '#ffd24a']]);
+      else foot.push([['EVOLVES THE ' + ef.weapon + (ef.isGun ? ' (NOT YOUR GUN)' : ' (NOT IN YOUR BUILD)'), '#8fa3c2']]);
+    }
+    const fl = 15 * s, sepY = cy + ch - 40 * s - (foot.length ? foot.length * fl + 8 * s : 0);
+    g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(x + pd, sepY, cw - pd * 2, 1);
+    for (let k = 0; k < foot.length; k++) segTxt(g, foot[k], x + cw / 2, sepY + 15 * s + k * fl, 10.5 * s, cw - pd * 1.2, 'center');
+    if (foot.length) { g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(x + pd, cy + ch - 40 * s, cw - pd * 2, 1); }
     spaced(g, cardLabel(p), x + cw / 2, cy + ch - 16 * s, 12 * s, F_MONO, sel ? '#ffffff' : '#9fb3d1', 1 * s, 'center', 'bold');
     g.restore();
   }
@@ -5183,11 +5499,11 @@ function drawEnd(g) {
     g.beginPath(); g.ellipse(hx, hy, 26 * s, 10 * s, 0, 0, TAU); g.fill();
     g.fillRect(hx - 62 * s, hy - 2 * s, 40 * s, 4 * s); g.fillRect(hx - 64 * s, hy - 10 * s, 4 * s, 12 * s);
     g.fillStyle = 'rgba(10,14,22,0.55)'; g.fillRect(hx - 44 * s * Math.abs(Math.sin(t * 30)) - 4, hy - 14 * s, (44 * s * Math.abs(Math.sin(t * 30)) + 4) * 2, 2 * s);
-    title = 'EXTRACTED'; sub = 'OPERATION ' + r.day + ', ' + r.diff + '. THE BOSS IS DEAD AND YOU GOT OUT.'; col = '#7dffb0';
+    title = 'EXTRACTED'; sub = 'OPERATION ' + r.day + ', ' + r.diff + ', ' + r.op + '. THE BOSS IS DEAD AND YOU GOT OUT.'; col = '#7dffb0';
   } else {
     g.fillStyle = 'rgba(20,2,4,' + clamp(t / 0.8, 0, 0.82).toFixed(3) + ')'; g.fillRect(0, 0, W, H);
     title = r.won ? 'FELL IN OVERTIME' : 'YOU DIED';
-    sub = 'OPERATION ' + r.day + ', ' + r.diff + (r.won ? '. THE BOSS KILL STILL COUNTS.' : (G.lastHurtBy ? '. KILLED BY: ' + String(G.lastHurtBy).toUpperCase() : '.'));
+    sub = 'OPERATION ' + r.day + ', ' + r.diff + ', ' + r.op + (r.won ? '. THE BOSS KILL STILL COUNTS.' : (G.lastHurtBy ? '. KILLED BY: ' + String(G.lastHurtBy).toUpperCase() : '.'));
     col = r.won ? '#ffd76a' : '#ff6b6b';
   }
   const a = clamp((t - 0.25) / 0.5, 0, 1);
@@ -5198,6 +5514,7 @@ function drawEnd(g) {
   spaced(g, sub, W / 2, ty + 24 * s, 12.5 * s, F_UI, 'rgba(220,228,240,0.9)', 1.4 * s, 'center', '600');
   const rows = [];
   rows.push(['GOLD BANKED', '+' + r.gold + (r.extracted ? '  (lift bonus x' + CONFIG.boss.extractBonus + ')' : ''), '#ffd76a']);
+  if (r.lostOT > 0) rows.push(['Lost by dying in Overtime', '-' + r.lostOT, '#ff8a8a']);
   rows.push(['Time survived', fmtTime(Math.floor(r.time)), '']);
   rows.push(['Level', String(r.level), '']);
   rows.push(['Kills', String(r.kills), '']);
@@ -5404,6 +5721,7 @@ function drawZombies(g, vl, vr, vt, vb, sc, ox, oy) {
     let k = sc * inv * (z.r / zcfg(z.type).radius);
     if (z.type === ZT_SPITTER && z.spitT > 0) k *= 1 + 0.18 * (1 - z.spitT / CONFIG.zombies.spitter.windup);        // swells before it spits
     else if (z.type === ZT_BLOATER && z.fuse >= 0) k *= 1 + 0.3 * (1 - z.fuse / CONFIG.zombies.bloater.fuse);       // swells before it bursts
+    if (z.leapT > 0) k *= 1 + 0.5 * Math.sin(Math.PI * clamp(1 - z.leapT / CONFIG.leap.time, 0, 1));                  // in the air: bigger, as if closer to you
     const c = Math.cos(z.face) * k, s = Math.sin(z.face) * k;
     g.setTransform(c, s, -s, c, z.x * sc + ox, z.y * sc + oy);
     g.drawImage(ZSPR.set[z.type][f], ZSPR.ox[z.type], ZSPR.oy[z.type]);
@@ -5465,10 +5783,11 @@ function drawPlayer(g) {
   g.fillStyle = '#3d4654'; g.fillRect(r * 0.5 - rec, -(big ? 3.5 : 2.5), gl, 1.5);
   g.strokeStyle = '#dcd5c2'; g.lineCap = 'round'; g.lineWidth = 4.4; g.beginPath();           // arms
   g.moveTo(0, r * 0.72); g.lineTo(r * 0.95 - rec, 2.5); g.moveTo(0, -r * 0.72); g.lineTo(r * 0.7 - rec, -2); g.stroke();
-  g.fillStyle = '#ece6d4'; g.strokeStyle = '#161920'; g.lineWidth = 1.6;                        // jacket
+  const oc = opCfg().col;
+  g.fillStyle = oc[0]; g.strokeStyle = '#161920'; g.lineWidth = 1.6;                        // jacket, in your operator's colours
   g.beginPath(); g.ellipse(0, 0, r * 0.78, r * 1.04, 0, 0, TAU); g.fill(); g.stroke();
   g.fillStyle = '#f1cfa5'; g.beginPath(); g.arc(r * 0.14, 0, r * 0.52, 0, TAU); g.fill(); g.stroke();   // head
-  g.fillStyle = '#36507a'; g.beginPath(); g.arc(r * 0.14, 0, r * 0.52, Math.PI * 0.5, Math.PI * 1.5); g.fill();   // cap
+  g.fillStyle = oc[1]; g.beginPath(); g.arc(r * 0.14, 0, r * 0.52, Math.PI * 0.5, Math.PI * 1.5); g.fill();   // cap
   g.restore();
 }
 
@@ -6000,6 +6319,8 @@ window.__LL = {
   gunCard: gunCard, gadgetCard: gadgetCard, statCard: statCard, bonusCard: bonusCard, useAccessCard: useAccessCard, bossKilled: bossKilled, queueBoss: queueBoss,
   checkChallenges: checkChallenges, ctValue: ctValue, buyArmory: buyArmory, armoryCost: armoryCost, refundArmory: refundArmory, isUnlocked: isUnlocked, statRows: statRows,
   spawnPickup: spawnPickup, spawnOrb: spawnOrb, addGold: addGold, spawnNova: spawnNova, spawnCrate: spawnCrate, openCrate: openCrate, perkSummary: perkSummary, Codes: Codes,
+  diffAt: diffAt, maxDifficulty: maxDifficulty, evoState: evoState, evoInfo: evoInfo, statBoosts: statBoosts, statEvoFor: statEvoFor, EVO_BY_STAT: EVO_BY_STAT, armoryCostAt: armoryCostAt,
+  opCfg: opCfg, opVal: opVal, curOperator: curOperator, critChance: critChance, ascPower: ascPower, ascVital: ascVital, weaponLevel: weaponLevel, resetPlayer: resetPlayer,
   seed: function (n) { rng = mulberry32(n >>> 0); }
 };
 boot();
