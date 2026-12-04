@@ -97,7 +97,7 @@
 <script>
 (function () {
 'use strict';
-// LAST LIFT v7.2 — a horde survival Operation, alone or with a partner. One file, vanilla JS + canvas, WebAudio synth, no assets.
+// LAST LIFT v7.3 — a horde survival Operation, alone or with a partner. One file, vanilla JS + canvas, WebAudio synth, no assets.
 // Sections: 1 CONFIG, 2 utilities, 3 input, 4 audio, 5 map (+5b map art), 6 entities (+6b aim and guns), 7 perks,
 //           8 game states, 9 UI (+9b screens), 10 rendering, 11 main loop.
 // Tuning: press ` in game (phones: 4-finger tap, or 3 quick taps on the timer). Every number is in CONFIG below.
@@ -4876,7 +4876,7 @@ const RELAY_SERVERS = [
   { url: 'wss://public.cloud.shiftr.io', user: 'public', pass: 'public' },
   { url: 'wss://test.mosquitto.org:8081/mqtt' }
 ];
-const RELAY_ROOT = 'lastlift-v72/';
+const RELAY_ROOT = 'lastlift-v73/';
 function mqttStr(s) { const b = new TextEncoder().encode(s); const o = new Uint8Array(2 + b.length); o[0] = b.length >> 8; o[1] = b.length & 255; o.set(b, 2); return o; }
 function mqttPacket(head, parts) {
   let n = 0; for (let i = 0; i < parts.length; i++) n += parts[i].length;
@@ -5012,7 +5012,7 @@ function relayUnpack(u8, cb) {
 //   CALL BACK. A dead line does not end the run: both phones hold, the guest dials the room again, the host re-sends
 //          the world, play goes on.
 // =====================================================================
-const NET_VERSION = 'v7.2';
+const NET_VERSION = 'v7.3';
 const ROOM_PREFIX = 'lastlift-co-';
 const ROOM_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const ROOM_KEY = 'lastlift.room.v1';
@@ -5282,7 +5282,7 @@ const Net = {
     if (j.resume && this.run) { this.onClose(false); return; }
     let msg;
     if (j.relNo) { this.fail(j.relNo); return; }
-    if (j.sawAnswer > 0) msg = 'Found room ' + code + ', but no direct path opened, and the backup route through a server ' + (this.relayOk ? 'got no answer from your partner (E4). Both of you reload the page (both need v7.2), then try again.' : 'could not be reached (E5). Check your internet, then try again.');
+    if (j.sawAnswer > 0) msg = 'Found room ' + code + ', but no direct path opened, and the backup route through a server ' + (this.relayOk ? 'got no answer from your partner (E4). Both of you reload the page (both need v7.3), then try again.' : 'could not be reached (E5). Check your internet, then try again.');
     else if (j.noRoom > 0) msg = 'No room with the code ' + code + ' (E1). Check the letters. Your partner must keep the game open on the room screen.';
     else if (j.noAnswer > 0) msg = 'Room ' + code + ' did not answer (E2). Your partner must have the game open on the room screen. Ask them to look at it, then try again.';
     else msg = 'Could not reach the free matchmaker (E0). Check your internet, or try again in a minute.' + this.webHint();
@@ -7040,7 +7040,7 @@ function drawMenu(g) {
   goldBadge(g, rightX, 14 * s, s);
   const bw = 310 * s;
   if (G.menu === 'main') {
-    spaced(g, 'V7.2   SURVIVE. KILL THE BOSS. TAKE THE LIFT. ALONE OR WITH A PARTNER.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
+    spaced(g, 'V7.3   SURVIVE. KILL THE BOSS. TAKE THE LIFT. ALONE OR WITH A PARTNER.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
     const by0 = ty + size * 0.16 + 40 * s, gap = 6 * s, bh = Math.min(46 * s, (H - by0 - 38 * s) / 6 - gap);
     let open = 0;
     for (let i = 0; i < CONFIG.armory.length; i++) { const a = CONFIG.armory[i]; if (metaLv(a.id) < a.max && meta.gold >= armoryCost(a)) open++; }
@@ -7529,8 +7529,9 @@ function drawCards(g) {
       else if (ef.owned) foot.push([['EVOLVES YOUR ' + ef.weapon + ' INTO ', '#b9a36a'], [ef.evoName, '#ffd24a']]);
       else foot.push([['WOULD EVOLVE THE ' + ef.weapon + (ef.isGun ? ' (NOT YOUR GUN)' : ' (YOU DO NOT CARRY IT)'), '#8fa3c2']]);
     }
-    if (short && foot.length > 1) {
-      // one line: the one that changes the decision (a warning, or what it evolves)
+    if (short && foot.length > 1 && !(p.evo && !p.evo.done)) {
+      // one line: the one that changes the decision (a warning, or what it evolves).
+      // A weapon card keeps both of its lines: what it evolves into AND what it needs (level 5 + which stat + an Access Card)
       let pick = 0;
       for (let k = 0; k < foot.length; k++) { const t0 = foot[k][0][0]; if (/^NOTHING YOU CARRY|^EVOLVES YOUR|^EVOLVES INTO/.test(t0)) { pick = k; break; } }
       foot.splice(0, foot.length, foot[pick]);
