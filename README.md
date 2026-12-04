@@ -1,13 +1,28 @@
 # LAST LIFT
 
-A zombie survival game in one HTML file. No install, no assets, no libraries.
+A zombie survival game in one HTML file. Play alone or with a partner. No install, no account.
 
 Play: https://atalha1.github.io/last-lift/
 
-- Survive 15 minutes, kill the boss, take the lift. Or stay for Overtime and gamble the gold.
+- Survive until the boss arrives (5, 10 or 15 minutes, your choice), kill it, take the lift. Or stay for Overtime and gamble the gold.
 - You only move. The gun and the gadgets aim and fire by themselves.
 - Evolve weapons: level 5 + the matching stat + an Access Card. The in-game GUIDE lists every recipe.
 - Gold, the Armory, operators, challenges and the Threat ladder are saved in your browser.
 - Phone: landscape. Add the page to your home screen to play it full screen.
 
-Current version: v5. The previous version stays playable at https://atalha1.github.io/last-lift/v4/ with its own save.
+## Co-op (2 players)
+
+Main menu, CO-OP. One player taps HOST A GAME and gets a 4-letter room code (or sends the invite link).
+The other taps JOIN A GAME and types the code. Both pick an operator and a gun, the guest taps READY, the host taps DEPLOY.
+
+How it works: the two phones talk straight to each other (WebRTC). There is no game server. A free public matchmaker
+(PeerJS, 0.peerjs.com) only introduces the two phones; `peerjs.min.js` in this folder is that library.
+Single player and co-op are the same file, so every fix and balance change applies to both.
+
+If a room will not connect: both phones need internet, both need the same game version (reload the page), and some mobile
+networks block direct connections. Try the same Wi-Fi first.
+
+## Versions
+
+Current version: v6. Older versions stay playable, each with its own save:
+https://atalha1.github.io/last-lift/v5/ and https://atalha1.github.io/last-lift/v4/
