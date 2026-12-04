@@ -97,7 +97,7 @@
 <script>
 (function () {
 'use strict';
-// LAST LIFT v7.1 — a horde survival Operation, alone or with a partner. One file, vanilla JS + canvas, WebAudio synth, no assets.
+// LAST LIFT v7.2 — a horde survival Operation, alone or with a partner. One file, vanilla JS + canvas, WebAudio synth, no assets.
 // Sections: 1 CONFIG, 2 utilities, 3 input, 4 audio, 5 map (+5b map art), 6 entities (+6b aim and guns), 7 perks,
 //           8 game states, 9 UI (+9b screens), 10 rendering, 11 main loop.
 // Tuning: press ` in game (phones: 4-finger tap, or 3 quick taps on the timer). Every number is in CONFIG below.
@@ -432,8 +432,10 @@ const CONFIG = {
     hp: 1.4, spawn: 1.35,           // zombie health and spawn rate against two players (together: about twice the horde to chew through)
     bossHp: 1.43,                   // bosses, on top of `hp`: about double the health of a solo boss
     reviveTime: 4, reviveRadius: 62, reviveHp: 0.4, reviveInvuln: 2.5,     // stand on a downed partner this long to pick them up
+    xpShare: 0.55,                  // the team level counts this much of the pooled XP. Two players kill about twice as fast, so without it the
+                                    // card screens (which freeze both phones) came every ~12 s. At 0.55 levels come at about the solo pace
     cardWait: 60,                   // your partner has picked and waits on you: after this many seconds your first card is taken for you
-    bankWait: 40,                   // an Access Card waits for the next level-up so it does not stop the game on its own. After this long it opens anyway
+    bankWait: 0,                    // 0: an Access Card only ever opens together with a card screen (a team level-up, or your partner's own), never alone
     shortCards: true,               // co-op cards show the numbers and one line, not the full text
     // --- the line between the phones (built for two different networks with ~100 ms ping and some lost packets) ---
     snapHz: 15, stateHz: 20,        // how often the host sends the zombies near your partner, and each phone its own player
@@ -4265,7 +4267,9 @@ function bossKilled(z) {
     spawnPickup(3, z.x, z.y);
     let left = 0;
     for (let i = 0; i < zombies.count; i++) { const o = zombies.items[i]; if (!o.dead && o.boss === 1 && o !== z) left++; }
-    if (!left) { G.augQ++; G.pendingLevels++; Net.bump(); P.redraws++; addToast(z.bname + ' IS DOWN. CHOOSE AN AUGMENT', CAT_COL.AUGMENT); }
+    // co-op: the host decides when the last mini-boss of a wave is down (the guest's copy of the wave can lag behind) and tells the guest
+    if (Net.run && Net.guest && PEER.active) { if (left) addToast(z.bname + ': ONE DOWN', '#ffb07a'); return; }
+    if (!left) { G.augQ++; G.pendingLevels++; Net.bump(); Net.augment(z.bname); P.redraws++; addToast(z.bname + ' IS DOWN. CHOOSE AN AUGMENT', CAT_COL.AUGMENT); }
     else addToast(z.bname + ': ONE DOWN', '#ffb07a');
   }
 }
@@ -4788,7 +4792,7 @@ function updatePlay(dt) {
     // an Access Card you picked up waits for the next card screen, yours or your partner's. Left waiting too long, it opens anyway
     if (G.bankQ > 0) {
       G.bankT += dt;
-      if (G.pendingLevels > 0 || Net.hold === 1 || G.bankT > CONFIG.coop.bankWait) { G.accessQ += G.bankQ; G.pendingLevels += G.bankQ; G.bankQ = 0; G.bankT = 0; }
+      if (G.pendingLevels > 0 || Net.hold === 1 || (CONFIG.coop.bankWait > 0 && G.bankT > CONFIG.coop.bankWait)) { G.accessQ += G.bankQ; G.pendingLevels += G.bankQ; G.bankQ = 0; G.bankT = 0; }
     }
     if (G.pendingLevels > 0) { Sfx.play('levelup'); addRing(P.x, P.y, 12, 130, 0.4, 'rgba(159,212,255,', 4); openLevelUp(); return; }
     if (!P.alive && !PEER.active) { G.deathT -= dt; if (G.deathT <= 0) { endRun('DEAD'); return; } }      // down with a partner: they can still pick you up
@@ -4872,7 +4876,7 @@ const RELAY_SERVERS = [
   { url: 'wss://public.cloud.shiftr.io', user: 'public', pass: 'public' },
   { url: 'wss://test.mosquitto.org:8081/mqtt' }
 ];
-const RELAY_ROOT = 'lastlift-v71/';
+const RELAY_ROOT = 'lastlift-v72/';
 function mqttStr(s) { const b = new TextEncoder().encode(s); const o = new Uint8Array(2 + b.length); o[0] = b.length >> 8; o[1] = b.length & 255; o.set(b, 2); return o; }
 function mqttPacket(head, parts) {
   let n = 0; for (let i = 0; i < parts.length; i++) n += parts[i].length;
@@ -4886,6 +4890,8 @@ function mqttPacket(head, parts) {
 function MqttLink(server, onMsg, onState) {
   this.server = server; this.onMsg = onMsg; this.onState = onState;
   this.ws = null; this.up = false; this.dead = false; this.buf = new Uint8Array(0); this.subs = []; this.pid = 1; this.pingT = 0; this.rxT = 0; this.openT = 0;
+  this.rtt = 9;            // seconds to the server and back, measured (connect, then every keep-alive). The guest picks the fastest server
+  this.connT = 0; this.pingAt = 0;
   this.open();
 }
 MqttLink.prototype.open = function () {
@@ -4901,6 +4907,7 @@ MqttLink.prototype.open = function () {
     if (s.user) { flags |= 0x80; parts.push(mqttStr(s.user)); }
     if (s.pass) { flags |= 0x40; parts.push(mqttStr(s.pass)); }
     parts[1] = new Uint8Array([4, flags, 0, 30]);       // MQTT 3.1.1, keep-alive 30 s
+    self.connT = Date.now();
     ws.send(mqttPacket(0x10, parts));
   };
   ws.onmessage = function (e) { if (self.ws === ws) self.feed(new Uint8Array(e.data)); };
@@ -4926,7 +4933,7 @@ MqttLink.prototype.feed = function (chunk) {
     b = b.subarray(i + len);
     if (type === 2) {                                          // CONNACK
       if (body[1] !== 0) { this.fail(); return; }
-      this.up = true;
+      this.up = true; this.rtt = (Date.now() - this.connT) / 1000;
       for (let k = 0; k < this.subs.length; k++) this.sendSub(this.subs[k]);
       this.onState(true);
     } else if (type === 3) {                                   // PUBLISH
@@ -4936,7 +4943,11 @@ MqttLink.prototype.feed = function (chunk) {
       if ((head >> 1) & 3) p += 2;                             // QoS 1/2 carry a packet id (we only ask for 0)
       this.onMsg(topic, body.slice(p));
     }
-    // SUBACK, PINGRESP: nothing to do
+    else if (type === 13 && this.pingAt) {                    // PINGRESP: one more measurement of the round trip
+      const r = (Date.now() - this.pingAt) / 1000; this.pingAt = 0;
+      this.rtt += (r - this.rtt) * 0.4;
+    }
+    // SUBACK: nothing to do
   }
   this.buf = b.length ? b.slice() : new Uint8Array(0);
 };
@@ -4954,11 +4965,11 @@ MqttLink.prototype.pub = function (topic, data) {
 MqttLink.prototype.beat = function () {
   if (!this.up || !this.ws) return;
   const now = Date.now();
-  if (now - this.pingT > 10000) { this.pingT = now; try { this.ws.send(new Uint8Array([0xC0, 0])); } catch (e) { /* ignore */ } }
+  if (now - this.pingT > 5000) { this.pingT = now; this.pingAt = now; try { this.ws.send(new Uint8Array([0xC0, 0])); } catch (e) { /* ignore */ } }
   if (now - this.rxT > 45000) this.fail();                   // the server stopped answering
 };
 
-// Packs the game's messages (strings and binary packets) into one relay message, at most 25 times a second.
+// Packs the game's messages (strings and binary packets) into one relay message, at most 40 times a second.
 // [kind u8 (0 text, 1 binary), length u32, bytes] repeated.
 function relayPack(list) {
   const enc = new TextEncoder(), parts = []; let n = 0;
@@ -5001,7 +5012,7 @@ function relayUnpack(u8, cb) {
 //   CALL BACK. A dead line does not end the run: both phones hold, the guest dials the room again, the host re-sends
 //          the world, play goes on.
 // =====================================================================
-const NET_VERSION = 'v7.1';
+const NET_VERSION = 'v7.2';
 const ROOM_PREFIX = 'lastlift-co-';
 const ROOM_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const ROOM_KEY = 'lastlift.room.v1';
@@ -5041,8 +5052,11 @@ const Net = {
   snapN: 0, stateN: 0, lastSnapSeq: -1, lastStateSeq: -1, offs: [], offMin: 0, offS: 0, jit: 0, delay: 0.13, rt: 0, rtInit: false,
   rtt: 0.2, rttN: 0, echoS: 0, echoAt: 0, echoOk: false, lead: 0.25,
   // the shared hold and the shared level
+  // what says "I am choosing / paused / I have seen level N": sent on the safe lane whenever it changes (and every second),
+  // and numbered, so an old position packet can never undo a newer word. fv: mine, peerFv: the newest of the partner's seen
+  fv: 0, fvSig: '', fvT: 0, peerFv: -1, hfv: 0, hfvSig: '', hfvT: 0, peerHfv: -1, hsBadT: 0,
   hold: 0, holdAt: 0, holdN: 0, heldUntil: -1, hostHold: false, hostWhy: 0, lvl: 1, lvlBase: 0, xpFrac: 0, hs: 0, hsSeen: 0, hsDirty: false, hostAlive: 0,
-  savedTune: null,
+  savedTune: null, lastFastRx: 0, askedSafe: false,
   stats: { tx: 0, rx: 0, snaps: 0, msgs: 0, fast: 0, late: 0, relinks: 0 },
 
   // ---------------- small helpers ----------------
@@ -5268,7 +5282,7 @@ const Net = {
     if (j.resume && this.run) { this.onClose(false); return; }
     let msg;
     if (j.relNo) { this.fail(j.relNo); return; }
-    if (j.sawAnswer > 0) msg = 'Found room ' + code + ', but no direct path opened, and the backup route through a server ' + (this.relayOk ? 'got no answer from your partner (E4). Both of you reload the page (both need v7.1), then try again.' : 'could not be reached (E5). Check your internet, then try again.');
+    if (j.sawAnswer > 0) msg = 'Found room ' + code + ', but no direct path opened, and the backup route through a server ' + (this.relayOk ? 'got no answer from your partner (E4). Both of you reload the page (both need v7.2), then try again.' : 'could not be reached (E5). Check your internet, then try again.');
     else if (j.noRoom > 0) msg = 'No room with the code ' + code + ' (E1). Check the letters. Your partner must keep the game open on the room screen.';
     else if (j.noAnswer > 0) msg = 'Room ' + code + ' did not answer (E2). Your partner must have the game open on the room screen. Ask them to look at it, then try again.';
     else msg = 'Could not reach the free matchmaker (E0). Check your internet, or try again in a minute.' + this.webHint();
@@ -5337,13 +5351,24 @@ const Net = {
     L.pub(topic, o);
   },
   // GUEST: say hello on one server; if it stays quiet for a while, move on to the next one that is up.
+  // The servers in order of speed, as this phone measured them (both phones are usually in the same country, so the
+  // server nearest to one is nearest to the other). A slow server far away doubles the ping: it is the last choice.
+  relayOrder() {
+    const up = [];
+    for (let i = 0; i < RELAY_SERVERS.length; i++) if (this.relayUp(i)) up.push(i);
+    const r = this.relays;
+    return up.sort(function (a, b) { return r[a].rtt - r[b].rtt; });
+  },
   relayHello(now) {
-    const j = this.jn, n = RELAY_SERVERS.length;
+    const j = this.jn;
+    // wait a moment for the servers to answer, so the fastest one is known (at most 2.5 s)
+    if (j.relSrv < 0 && now - j.t0 < 2.5 && this.relayOrder().length < RELAY_SERVERS.length) { if (!j.relWait) j.relWait = now; if (now - j.relWait < 1.5) return; }
     if (j.relSrv < 0 || !this.relayUp(j.relSrv) || now - j.relFirst > CONFIG.coop.relayTry) {
-      let pick = -1;
-      for (let k = 1; k <= n; k++) { const c = (j.relSrv + k + n) % n; if (this.relayUp(c)) { pick = c; break; } }
-      if (pick < 0) return;
-      if (pick !== j.relSrv || now - j.relFirst > CONFIG.coop.relayTry) { j.relSrv = pick; j.relFirst = now; j.relT = 0; j.relN = this.makeToken().slice(0, 8); j.relTried++; }
+      const order = this.relayOrder();
+      if (!order.length) return;
+      let pick = order[0];
+      if (j.relSrv >= 0 && now - j.relFirst > CONFIG.coop.relayTry) { const k = order.indexOf(j.relSrv); pick = order[(k + 1) % order.length]; }      // that one stayed quiet: the next fastest
+      j.relSrv = pick; j.relFirst = now; j.relT = 0; j.relN = this.makeToken().slice(0, 8); j.relTried++;
     }
     if (now - j.relT >= 1.2) { j.relT = now; this.relayCtl(j.relSrv, this.relayTopic(), { t: 'hello', sid: this.sid, v: NET_VERSION, n: j.relN, resume: j.resume ? 1 : 0 }); }
   },
@@ -5390,7 +5415,7 @@ const Net = {
       flush(force) {
         if (!this.q.length) return;
         const now = Date.now();
-        if (!force && now - this.lastF < 40) return;
+        if (!force && now - this.lastF < 20) return;
         const L = self.relays[i];
         if (!L || !L.up) return;
         const body = relayPack(this.q), o = new Uint8Array(head.length + body.length);
@@ -5408,7 +5433,7 @@ const Net = {
       conn: conn, fastCh: null,
       send(d) { conn.send(d); },
       fast(d) {
-        const ch = this.fastCh;
+        const ch = this.safeOnly ? null : this.fastCh;
         if (ch && ch.readyState === 'open') { if (ch.bufferedAmount < 48000) { ch.send(d); self.stats.fast++; } return; }
         const dc = conn.dataChannel;
         if (dc && dc.bufferedAmount > 64000) return;          // the safe lane is backed up: an old position is not worth queueing
@@ -5448,7 +5473,7 @@ const Net = {
     const back = this.run && (this.down || !!old);
     if (this.jn && this.jn.conn && this.jn.conn !== link.conn) this.joinDrop();      // a direct attempt still running beside the server route
     this.mode = mode; this.link = link; this.down = false; this.jn = null; this.err = ''; this.note = '';
-    this.lastRx = this.clock; this.wakeT = 0; this.inbox.length = 0; this.out.length = 0;
+    this.lastRx = this.clock; this.lastFastRx = this.clock; this.askedSafe = false; this.wakeT = 0; this.inbox.length = 0; this.out.length = 0;
     this.lastSnapSeq = -1; this.lastStateSeq = -1; this.offs.length = 0; this.rtInit = false; this.echoOk = false; this.kind = link.relay ? 'SERVER' : '';
     if (!this.sid) this.sid = this.makeToken().slice(0, 10);
     PEER.away = false;
@@ -5569,6 +5594,8 @@ const Net = {
     for (const k in CONFIG.tune) { this.savedTune[k] = CONFIG.tune[k]; CONFIG.tune[k] = DEFAULTS.tune[k]; }
     this.snapT = 0; this.stateT = 0; this.claimT = 0; this.buildT = 0; this.buildSig = ''; this.lastSnap = this.clock; this.overT = 0; this.cntT = 0;
     this.snapN = 0; this.stateN = 0; this.lastSnapSeq = -1; this.lastStateSeq = -1; this.offs.length = 0; this.rtInit = false; this.jit = 0; this.delay = CONFIG.coop.bufMin + 0.03;
+    this.lastFastRx = this.clock;
+    this.fv = 0; this.fvSig = ''; this.fvT = 0; this.peerFv = -1; this.hfv = 0; this.hfvSig = ''; this.hfvT = 0; this.peerHfv = -1; this.hsBadT = 0;
     this.hold = 0; this.holdN = 0; this.heldUntil = -1; this.hostHold = false; this.hostWhy = 0; this.lvl = 1; this.lvlBase = 0; this.xpFrac = 0; this.hs = 0; this.hsSeen = 0; this.hsDirty = false; this.hostAlive = 0;
     this.down = false; this.rq.length = 0; this.unk.clear(); this.gone.length = 0;
     ME.xpCum = 0;
@@ -5597,6 +5624,7 @@ const Net = {
   // Your partner has made their choice and the game waits on you.
   partnerWaiting() { return this.run && PEER.active && !!this.link && !this.down && PEER.live && !PEER.choosing && !PEER.paused && !PEER.away && (this.guest || PEER.hs === this.hs); },
   bump() { if (this.hosting) { this.hs = (this.hs + 1) & 255; this.hsDirty = true; } },
+  augment(name) { if (this.hosting && PEER.active) this.ev(['au', name || '']); },
   // The shared level went up: your own card screen opens (see updatePlay).
   teamLevel(lvl) {
     let guard = 0;
@@ -5604,7 +5632,7 @@ const Net = {
   },
   // HOST: add up what both phones picked up. Each of you counts for half, so the pace is the same as playing alone.
   teamXp() {
-    const asc = ((ME.asc || 0) + (PEER.asc || 0)) / 2, tot = ((ME.xpCum || 0) + (PEER.xpCum || 0)) / 2;
+    const asc = ((ME.asc || 0) + (PEER.asc || 0)) / 2, tot = ((ME.xpCum || 0) + (PEER.xpCum || 0)) / 2 * CONFIG.coop.xpShare;
     let guard = 0;
     while (tot - this.lvlBase >= xpForLevelA(this.lvl, asc) && guard++ < 20) {
       this.lvlBase += xpForLevelA(this.lvl, asc); this.lvl++;
@@ -5634,6 +5662,7 @@ const Net = {
             this.stats.rx += d.byteLength;
             const dv = d.buffer ? new DataView(d.buffer, d.byteOffset, d.byteLength) : new DataView(d);
             const t = dv.getUint8(0);
+            if (t === 1 || t === 2) this.lastFastRx = this.clock;
             if (t === 1) this.onSnap(dv); else if (t === 2) this.onState(dv); else if (t === 3) this.onClaims(dv);
           }
         } catch (e) { G.netErrors = (G.netErrors || 0) + 1; G.lastNetError = String(e && e.message ? e.message : e); if (window.console && console.error) console.error(e); }
@@ -5669,6 +5698,9 @@ const Net = {
       case 'full': this.fail('That room already has two players.'); break;
       case 'busy': this.fail('Your partner is in the middle of a run that you are no longer part of (a reloaded page cannot return to a run). Join again when they are back in the room.'); break;
       case 'aw': PEER.away = !!e[1]; break;
+      case 'fl': if (this.run && vNew(e[1], this.peerFv)) { this.peerFv = e[1] & 255; this.setPeerFlags(e[2], e[3], e[4], e[5], e[6]); } break;
+      case 'fk': if (this.link) { this.link.safeOnly = true; this.stats.safeOnly = 1; } break;      // the partner says my fast lane is not reaching them: positions go on the safe lane
+      case 'hh': if (this.run && this.guest && vNew(e[1], this.peerHfv)) { this.peerHfv = e[1] & 255; this.hostHold = !!e[2]; this.hostWhy = e[2] | 0; } break;
       case 'pg': this.send(['po', e[1]]); break;
       case 'po': if (e[1] === this.pingN) this.wakeT = 0; break;
       case 'lob': if (this.run && Game.inRun()) break; this.note = 'Your partner is back in the lobby.'; break;
@@ -5704,6 +5736,7 @@ const Net = {
         case 'sy': this.onSync(e); return;
         case 'lv': this.lvl = e[1] | 0; this.teamLevel(this.lvl); this.hsSeen = e[2] & 255; return;
         case 'hs': this.hsSeen = e[1] & 255; return;
+        case 'au': G.augQ++; G.pendingLevels++; P.redraws++; addToast((e[1] ? e[1] + ' IS DOWN. ' : '') + 'CHOOSE AN AUGMENT', CAT_COL.AUGMENT); return;
         case 'sp': {
           const s = spits.spawn(); if (!s) return;
           s.sx = s.x = e[1]; s.sy = s.y = e[2]; s.tx = e[3]; s.ty = e[4]; s.t = 0; s.h = 0; s.T = e[5]; s.life = s.T; s.dmg = e[6];
@@ -5796,7 +5829,7 @@ const Net = {
       dv.setUint16(4, tick); dv.setUint8(6, n); dv.setUint8(7, clamp(this.lvl, 0, 255));
       dv.setFloat32(8, this.clock); dv.setFloat32(12, G.elapsed); dv.setFloat32(16, G.scaleT); dv.setFloat32(20, G.overtimeT);
       dv.setUint8(24, clamp(Math.round(G.liftT / CONFIG.timers.liftHold * 255), 0, 255)); dv.setUint8(25, clamp(Math.round(this.xpFrac * 255), 0, 255));
-      dv.setUint16(26, clamp(alive, 0, 65535)); dv.setUint16(28, 0);
+      dv.setUint16(26, clamp(alive, 0, 65535)); dv.setUint8(28, this.hfv & 255); dv.setUint8(29, 0);
       let o = SNAP_HEAD;
       for (let k = 0; k < n; k++, o += SNAP_Z) {
         const z = list[sent + k];
@@ -5902,7 +5935,8 @@ const Net = {
       this.delay += (want - this.delay) * 0.06;
       G.bossSpawned = !!(fl & 1); G.crowdAwake = !!(fl & 16);
       if (fl & 4) G.overtime = true;
-      this.hostHold = !!(fl & 8); this.hostWhy = dv.getUint8(3);
+      const hv = dv.getUint8(28);
+      if (vNew(hv, this.peerHfv)) { this.peerHfv = hv; this.hostHold = !!(fl & 8); this.hostWhy = dv.getUint8(3); }
       if (fl & 8) this.heldUntil = ht;
       G.miniIdx = dv.getUint8(2);
       const he = dv.getFloat32(12);
@@ -6009,6 +6043,32 @@ const Net = {
   },
 
   // ---------------- both: the players ----------------
+  // The flags the hold depends on, as this phone sees itself.
+  // ck: what kind of card screen (1 level-up, 2 augment, 3 Access Card) so the partner's screen can say what you are opening
+  myFlags() {
+    const live = Game.inRun(), ch = live && (G.state === 'LEVELUP' || G.pendingLevels > 0);
+    const ck = !ch ? 0 : (G.state !== 'LEVELUP' ? 1 : (G.cardKind === 'augment' ? 2 : (G.cardKind === 'evolve' || G.cardKind === 'supply' ? 3 : 1)));
+    return [ch ? 1 : 0, live && G.state === 'PAUSED' ? 1 : 0, live ? 1 : 0, this.hsSeen & 255, ck];
+  },
+  setPeerFlags(ch, pa, lv, hs, ck) { PEER.choosing = !!ch; PEER.paused = !!pa; PEER.live = !!lv; PEER.hs = hs & 255; if (ck !== undefined) PEER.ck = ck | 0; },
+  // Both phones: the flags go out on the safe lane the moment they change, and once a second anyway.
+  syncFlags(dt) {
+    const f = this.myFlags(), sig = f.join(',');
+    this.fvT -= dt;
+    if (sig !== this.fvSig) { this.fvSig = sig; this.fv = (this.fv + 1) & 255; this.fvT = 0; }
+    if (this.fvT <= 0) { this.fvT = 1; this.ev(['fl', this.fv, f[0], f[1], f[2], f[3], f[4]]); }
+    if (!this.hosting) return;
+    // HOST: the hold, for the guest (its snapshots carry it too, but they may be lost)
+    const hs = String(this.hold);
+    this.hfvT -= dt;
+    if (hs !== this.hfvSig) { this.hfvSig = hs; this.hfv = (this.hfv + 1) & 255; this.hfvT = 0; }
+    if (this.hfvT <= 0) { this.hfvT = 1; this.ev(['hh', this.hfv, this.hold]); }
+    // HOST: the guest has not caught up with the shared level for a while (a lost word): say it again
+    if (PEER.active && PEER.hs !== this.hs && !PEER.choosing) {
+      this.hsBadT += dt;
+      if (this.hsBadT > 2.5) { this.hsBadT = 0; this.ev(['lv', this.lvl, this.hs]); }
+    } else this.hsBadT = 0;
+  },
   sendState() {
     const buf = new ArrayBuffer(STATE_LEN), dv = new DataView(buf), live = Game.inRun();
     const firing = live && P.alive && ctl.fire && G.liftRide <= 0 && !this.hold;
@@ -6032,7 +6092,7 @@ const Net = {
     dv.setFloat32(40, ME.xpCum || 0);
     dv.setUint8(44, this.hsSeen & 255);
     dv.setUint8(45, clamp(Math.round(this.delay * 250), 0, 255));
-    dv.setUint8(46, this.echoOk ? 1 : 0); dv.setUint8(47, 0);
+    dv.setUint8(46, this.echoOk ? 1 : 0); dv.setUint8(47, this.fv & 255);
     this.rawFast(buf);
   },
   onState(dv) {
@@ -6042,7 +6102,9 @@ const Net = {
     this.lastStateSeq = seq;
     const f = dv.getUint8(1), pe = PEER, was = pe.alive, x = dv.getFloat32(4), y = dv.getFloat32(8);
     if (!isFinite(x) || !isFinite(y)) return;
-    pe.alive = !!(f & 1) || this.clock < this.graceT; pe.firing = !!(f & 2); pe.sprint = !!(f & 4); pe.moving = !!(f & 8); pe.flameOn = !!(f & 16); pe.choosing = !!(f & 32); pe.paused = !!(f & 64); pe.live = !!(f & 128);
+    pe.alive = !!(f & 1) || this.clock < this.graceT; pe.firing = !!(f & 2); pe.sprint = !!(f & 4); pe.moving = !!(f & 8); pe.flameOn = !!(f & 16);
+    const pv = dv.getUint8(47);
+    if (vNew(pv, this.peerFv)) { this.peerFv = pv; this.setPeerFlags(f & 32, f & 64, f & 128, dv.getUint8(44)); }      // only if it is not older than what the safe lane said
     pe.level = dv.getUint8(2); pe.rv = dv.getUint8(3) / 255;
     pe.nx = x; pe.ny = y; pe.nvx = dv.getInt16(12); pe.nvy = dv.getInt16(14); pe.seenT = 0;
     pe.aim = dv.getInt16(16) / 10000; pe.flameAim = dv.getInt16(18) / 10000;
@@ -6050,7 +6112,7 @@ const Net = {
     pe.camX = dv.getUint16(24); pe.camY = dv.getUint16(26); pe.vw = Math.max(200, dv.getUint16(28)); pe.vh = Math.max(160, dv.getUint16(30));
     const xc = dv.getFloat32(40);
     if (isFinite(xc) && xc >= 0) pe.xpCum = Math.max(pe.xpCum || 0, xc);
-    pe.hs = dv.getUint8(44); pe.buf = dv.getUint8(45) / 250;
+    pe.buf = dv.getUint8(45) / 250;
     // ping
     if (dv.getUint8(46) & 1) {
       const r = ((Math.round(this.clock * 1000) - dv.getUint16(36) - dv.getUint16(38)) & 0xFFFF) / 1000;
@@ -6136,6 +6198,9 @@ const Net = {
     this.buildT -= dt;
     if (this.buildT <= 0) { this.buildT = 0.4; const b = this.buildOf(), sig = JSON.stringify(b); if (sig !== this.buildSig) { this.buildSig = sig; this.ev(b); } }
     if (this.guest && live) { this.tidyT -= dt; if (this.tidyT <= 0) { this.tidyT = 0.25; this.tidy(); } }
+    this.syncFlags(dt);
+    // no positions for a while, but the safe lane is fine: the partner's fast lane is broken. Ask them to stop using it
+    if (this.link && !this.link.relay && !this.askedSafe && G.t > 4 && PEER.live && this.clock - this.lastFastRx > 1.5 && this.clock - this.lastRx < 0.6 && !PEER.away) { this.askedSafe = true; this.ev(['fk']); }
     this.flushOut();
     if (this.hosting) {
       this.snapT -= dt;
@@ -6153,6 +6218,8 @@ const Net = {
 };
 // Short and long run lengths are a deploy choice. Stored in the save, written into CONFIG.tune.runMinutes when a run starts.
 const RUN_LENGTHS = [5, 10, 15];
+// Is counter a (0..255, wraps) the same as or newer than b? b < 0: nothing seen yet.
+function vNew(a, b) { return b < 0 || ((a - b) & 255) < 128; }
 function runMinSetting() { const v = Save.data.settings.runMin | 0; return v >= 1 && v <= 30 ? v : 15; }
 // =====================================================================
 // SECTION 9: UI — immediate-mode buttons, HUD, touch controls, toasts,
@@ -6322,6 +6389,8 @@ function drawHold(g, s) {
   const why = Net.hold, gone = Net.down || !Net.link, y = H * (P.alive ? 0.42 : 0.6);
   g.fillStyle = 'rgba(3,5,10,0.5)'; g.fillRect(0, 0, W, H);
   let title = HOLD_TEXT[why] || HOLD_TEXT[5], sub = 'The game is frozen for both of you. Nobody gets hit.', col = '#ffd76a';
+  if (why === 1 && PEER.ck === 2) title = 'YOUR PARTNER IS CHOOSING AN AUGMENT';
+  else if (why === 1 && PEER.ck === 3) { title = 'YOUR PARTNER IS OPENING AN ACCESS CARD'; sub = 'They found it in a crate. It opens with a level-up. The game is frozen for both of you.'; }
   if (why === 4) {
     if (gone) {
       const left = Math.max(0, Math.ceil(CONFIG.coop.rejoinWait - (Net.wall() - Net.downT)));
@@ -6434,7 +6503,7 @@ function drawHUD(g, live) {
     g.fillStyle = 'rgba(6,10,18,0.6)'; rr(g, x0 - 3 * s, py2 - 3 * s, pw2 + 6 * s, 30 * s, 4 * s); g.fill();
     const off = Net.down || !Net.link, ms = Math.round(Net.rtt * 1000);
     fitTxt(g, 'PARTNER  ' + PEER.name, x0, py2 + 9 * s, 10.5 * s, pw2 - 50 * s, F_TITLE, '#cfe9ff', 'left');
-    txt(g, off ? 'NO LINK' : ms + ' ms', x0 + pw2, py2 + 9 * s, 9.5 * s, F_MONO, off ? '#ff6b6b' : (ms < 160 ? '#7dffb0' : (ms < 320 ? '#ffd76a' : '#ff8a8a')), 'right', 'alphabetic', 'bold');
+    txt(g, off ? 'NO LINK' : ms + ' ms' + (Net.kind === 'SERVER' ? ' SRV' : ''), x0 + pw2, py2 + 9 * s, 9.5 * s, F_MONO, off ? '#ff6b6b' : (ms < 160 ? '#7dffb0' : (ms < 320 ? '#ffd76a' : '#ff8a8a')), 'right', 'alphabetic', 'bold');
     if (PEER.alive) drawBar(g, x0, py2 + 15 * s, pw2, 7 * s, hf, hf < 0.3 ? '#ff5a5a' : (hf < 0.6 ? '#e0b23c' : '#52d273'));
     else fitTxt(g, P.alive ? 'DOWN. STAND ON THEM TO PICK THEM UP' : 'DOWN', x0, py2 + 22 * s, 10.5 * s, pw2, F_TITLE, Math.sin(G.time * 7) > 0 ? '#ff6b6b' : '#ffc2c2', 'left');
   }
@@ -6971,7 +7040,7 @@ function drawMenu(g) {
   goldBadge(g, rightX, 14 * s, s);
   const bw = 310 * s;
   if (G.menu === 'main') {
-    spaced(g, 'V7.1   SURVIVE. KILL THE BOSS. TAKE THE LIFT. ALONE OR WITH A PARTNER.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
+    spaced(g, 'V7.2   SURVIVE. KILL THE BOSS. TAKE THE LIFT. ALONE OR WITH A PARTNER.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
     const by0 = ty + size * 0.16 + 40 * s, gap = 6 * s, bh = Math.min(46 * s, (H - by0 - 38 * s) / 6 - gap);
     let open = 0;
     for (let i = 0; i < CONFIG.armory.length; i++) { const a = CONFIG.armory[i]; if (metaLv(a.id) < a.max && meta.gold >= armoryCost(a)) open++; }
@@ -8371,7 +8440,7 @@ function boot() {
 window.__LL = {
   CONFIG: CONFIG, DEFAULTS: DEFAULTS, TUNABLES: TUNABLES, G: G, P: P, PEER: PEER, Net: Net, NET_VERSION: NET_VERSION, Input: Input, UI: UI, Tune: Tune, Save: Save, Sfx: Sfx, Game: Game,
   weaponNums: weaponNums, statEffect: statEffect, pairMult: pairMult, runMinSetting: runMinSetting, zombieTouch: zombieTouch, updateGhost: updateGhost, revivePlayer: revivePlayer, JoinBox: JoinBox, shareInvite: shareInvite,
-  ME: ME, xpForLevelA: xpForLevelA, HOLD_TEXT: HOLD_TEXT, NET_ICE: NET_ICE, updateReplicas: updateReplicas, pauseGame: pauseGame, resumeGame: resumeGame,
+  ME: ME, killPlayer: killPlayer, xpForLevelA: xpForLevelA, HOLD_TEXT: HOLD_TEXT, NET_ICE: NET_ICE, updateReplicas: updateReplicas, pauseGame: pauseGame, resumeGame: resumeGame,
   pools: { zombies: zombies, bullets: bullets, particles: particles, casings: casings, decals: decals, corpses: corpses, texts: texts, pickups: pickups, spits: spits, acids: acids, arcs: arcs, orbs: orbs, mines: mines, novas: novas },
   update: update, render: render, frame: frame, startRun: startRun, quitToMenu: quitToMenu, setState: setState,
   buildCity: buildCity, mapConnected: mapConnected, computeFlow: computeFlow, solidAt: solidAt, solidPx: solidPx,

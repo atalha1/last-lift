@@ -24,5 +24,5 @@ networks block direct connections. Try the same Wi-Fi first.
 
 ## Versions
 
-Current version: v7.1 (co-op works when no direct path opens, e.g. both on mobile data: the game goes through a free public message server). Before that, v7 (co-op rebuilt for phones on two different networks: one hold for both players, a shared level, call-back after a dropped line).
-Older versions stay playable: https://atalha1.github.io/last-lift/v7/, https://atalha1.github.io/last-lift/v6/ (same save as v7), https://atalha1.github.io/last-lift/v5/ and https://atalha1.github.io/last-lift/v4/
+Current version: v7.2 (co-op: no more false "partner is choosing" freezes, Access Cards open only with a team level-up, the fastest message server is picked). v7.1 added the message-server route for when no direct path opens (both on mobile data). Before that, v7 (co-op rebuilt for phones on two different networks: one hold for both players, a shared level, call-back after a dropped line).
+Older versions stay playable: https://atalha1.github.io/last-lift/v7.1/, https://atalha1.github.io/last-lift/v7/, https://atalha1.github.io/last-lift/v6/ (same save as v7), https://atalha1.github.io/last-lift/v5/ and https://atalha1.github.io/last-lift/v4/
