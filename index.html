@@ -97,7 +97,7 @@
 <script>
 (function () {
 'use strict';
-// LAST LIFT v7 — a horde survival Operation, alone or with a partner. One file, vanilla JS + canvas, WebAudio synth, no assets.
+// LAST LIFT v7.1 — a horde survival Operation, alone or with a partner. One file, vanilla JS + canvas, WebAudio synth, no assets.
 // Sections: 1 CONFIG, 2 utilities, 3 input, 4 audio, 5 map (+5b map art), 6 entities (+6b aim and guns), 7 perks,
 //           8 game states, 9 UI (+9b screens), 10 rendering, 11 main loop.
 // Tuning: press ` in game (phones: 4-finger tap, or 3 quick taps on the timer). Every number is in CONFIG below.
@@ -447,6 +447,8 @@ const CONFIG = {
     wakeCheck: 2.5,                 // back from another app: if nothing arrives within this, call back at once
     joinWait: 90, rejoinWait: 120,  // keep calling a room this long (first join / getting back into a run) before giving up
     answerWait: 7, iceWait: 14,     // one call attempt: seconds to wait for the room to answer, then for a path between the phones
+    relayAfter: 9, relayIce: 4,     // plan B (the game through a message server) starts after this many seconds of trying, or this long after the room answered without a path
+    relayTry: 5,                    // a server that passes on no answer for this long: try the next one
     roomKeepH: 12                   // your room keeps its code for this many hours
   },
 
@@ -4857,6 +4859,127 @@ function update(dt) {
   Input.actions.length = 0;
 }
 // =====================================================================
+// SECTION 8a: THE RELAY. Plan B for when the two phones cannot open a path to each other.
+// Two phones on mobile data often sit behind carrier NAT on both ends; a direct path then never opens, and the free
+// WebRTC relays now all need an account. So the game carries itself over free public MQTT message servers instead:
+// both phones connect OUT to the same server over a secure websocket (plain https-style traffic that mobile networks
+// let through) and the server passes the messages along. Slower than direct (one extra hop), but it gets through.
+// A tiny MQTT 3.1.1 client (connect, subscribe, publish at QoS 0, keep-alive). Nothing else.
+// =====================================================================
+const RELAY_SERVERS = [
+  { url: 'wss://broker.emqx.io:8084/mqtt' },
+  { url: 'wss://broker.hivemq.com:8884/mqtt' },
+  { url: 'wss://public.cloud.shiftr.io', user: 'public', pass: 'public' },
+  { url: 'wss://test.mosquitto.org:8081/mqtt' }
+];
+const RELAY_ROOT = 'lastlift-v71/';
+function mqttStr(s) { const b = new TextEncoder().encode(s); const o = new Uint8Array(2 + b.length); o[0] = b.length >> 8; o[1] = b.length & 255; o.set(b, 2); return o; }
+function mqttPacket(head, parts) {
+  let n = 0; for (let i = 0; i < parts.length; i++) n += parts[i].length;
+  const len = []; let x = n;
+  do { let d = x % 128; x = Math.floor(x / 128); if (x > 0) d |= 128; len.push(d); } while (x > 0);
+  const o = new Uint8Array(1 + len.length + n); o[0] = head; o.set(len, 1);
+  let p = 1 + len.length; for (let i = 0; i < parts.length; i++) { o.set(parts[i], p); p += parts[i].length; }
+  return o;
+}
+// One connection to one server. onMsg(topic, Uint8Array). onState(up: boolean).
+function MqttLink(server, onMsg, onState) {
+  this.server = server; this.onMsg = onMsg; this.onState = onState;
+  this.ws = null; this.up = false; this.dead = false; this.buf = new Uint8Array(0); this.subs = []; this.pid = 1; this.pingT = 0; this.rxT = 0; this.openT = 0;
+  this.open();
+}
+MqttLink.prototype.open = function () {
+  const self = this;
+  let ws;
+  try { ws = new WebSocket(this.server.url, ['mqtt']); } catch (e) { this.fail(); return; }
+  ws.binaryType = 'arraybuffer';
+  this.ws = ws; this.openT = Date.now();
+  ws.onopen = function () {
+    if (self.ws !== ws) return;
+    const id = 'll' + Math.random().toString(36).slice(2, 12), s = self.server;
+    let flags = 0x02; const parts = [mqttStr('MQTT'), null, mqttStr(id)];
+    if (s.user) { flags |= 0x80; parts.push(mqttStr(s.user)); }
+    if (s.pass) { flags |= 0x40; parts.push(mqttStr(s.pass)); }
+    parts[1] = new Uint8Array([4, flags, 0, 30]);       // MQTT 3.1.1, keep-alive 30 s
+    ws.send(mqttPacket(0x10, parts));
+  };
+  ws.onmessage = function (e) { if (self.ws === ws) self.feed(new Uint8Array(e.data)); };
+  ws.onclose = function () { if (self.ws === ws) self.fail(); };
+  ws.onerror = function () { if (self.ws === ws) self.fail(); };
+};
+MqttLink.prototype.fail = function () {
+  const was = this.up; this.up = false; this.dead = true;
+  try { if (this.ws) this.ws.close(); } catch (e) { /* ignore */ }
+  this.ws = null;
+  if (was || !this.reported) { this.reported = true; this.onState(false); }
+};
+MqttLink.prototype.close = function () { this.onState = function () {}; this.onMsg = function () {}; try { if (this.ws && this.up) this.ws.send(new Uint8Array([0xE0, 0])); } catch (e) { /* ignore */ } this.fail(); };
+MqttLink.prototype.feed = function (chunk) {
+  let b = this.buf.length ? (function (a, c) { const o = new Uint8Array(a.length + c.length); o.set(a); o.set(c, a.length); return o; })(this.buf, chunk) : chunk;
+  this.rxT = Date.now();
+  for (;;) {
+    if (b.length < 2) break;
+    let len = 0, mul = 1, i = 1, d;
+    do { if (i >= b.length) { len = -1; break; } d = b[i++]; len += (d & 127) * mul; mul *= 128; } while (d & 128);
+    if (len < 0 || b.length < i + len) break;
+    const head = b[0], type = head >> 4, body = b.subarray(i, i + len);
+    b = b.subarray(i + len);
+    if (type === 2) {                                          // CONNACK
+      if (body[1] !== 0) { this.fail(); return; }
+      this.up = true;
+      for (let k = 0; k < this.subs.length; k++) this.sendSub(this.subs[k]);
+      this.onState(true);
+    } else if (type === 3) {                                   // PUBLISH
+      const tl = (body[0] << 8) | body[1];
+      const topic = new TextDecoder().decode(body.subarray(2, 2 + tl));
+      let p = 2 + tl;
+      if ((head >> 1) & 3) p += 2;                             // QoS 1/2 carry a packet id (we only ask for 0)
+      this.onMsg(topic, body.slice(p));
+    }
+    // SUBACK, PINGRESP: nothing to do
+  }
+  this.buf = b.length ? b.slice() : new Uint8Array(0);
+};
+MqttLink.prototype.sendSub = function (topic) {
+  const id = this.pid = (this.pid % 65000) + 1;
+  try { this.ws.send(mqttPacket(0x82, [new Uint8Array([id >> 8, id & 255]), mqttStr(topic), new Uint8Array([0])])); } catch (e) { /* ignore */ }
+};
+MqttLink.prototype.sub = function (topic) { if (this.subs.indexOf(topic) < 0) this.subs.push(topic); if (this.up) this.sendSub(topic); };
+MqttLink.prototype.pub = function (topic, data) {
+  if (!this.up || !this.ws) return false;
+  if (this.ws.bufferedAmount > 200000) return false;
+  try { this.ws.send(mqttPacket(0x30, [mqttStr(topic), data])); } catch (e) { return false; }
+  return true;
+};
+MqttLink.prototype.beat = function () {
+  if (!this.up || !this.ws) return;
+  const now = Date.now();
+  if (now - this.pingT > 10000) { this.pingT = now; try { this.ws.send(new Uint8Array([0xC0, 0])); } catch (e) { /* ignore */ } }
+  if (now - this.rxT > 45000) this.fail();                   // the server stopped answering
+};
+
+// Packs the game's messages (strings and binary packets) into one relay message, at most 25 times a second.
+// [kind u8 (0 text, 1 binary), length u32, bytes] repeated.
+function relayPack(list) {
+  const enc = new TextEncoder(), parts = []; let n = 0;
+  for (let i = 0; i < list.length; i++) {
+    const d = list[i], bytes = typeof d === 'string' ? enc.encode(d) : new Uint8Array(d.buffer ? d.buffer : d, d.byteOffset || 0, d.byteLength);
+    parts.push([typeof d === 'string' ? 0 : 1, bytes]); n += 5 + bytes.length;
+  }
+  const o = new Uint8Array(n), dv = new DataView(o.buffer); let p = 0;
+  for (let i = 0; i < parts.length; i++) { o[p] = parts[i][0]; dv.setUint32(p + 1, parts[i][1].length); o.set(parts[i][1], p + 5); p += 5 + parts[i][1].length; }
+  return o;
+}
+function relayUnpack(u8, cb) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), dec = new TextDecoder(); let p = 0;
+  while (p + 5 <= u8.length) {
+    const k = u8[p], len = dv.getUint32(p + 1); p += 5;
+    if (p + len > u8.length) break;
+    const sl = u8.slice(p, p + len); p += len;
+    cb(k === 0 ? dec.decode(sl) : sl.buffer);
+  }
+}
+// =====================================================================
 // SECTION 8b: CO-OP — two players, one Operation, no server of ours.
 // The two phones talk straight to each other (WebRTC). A free public matchmaker (PeerJS) only introduces them:
 // the host opens a room and gets a 4-letter code, the partner types the code (or opens the invite link).
@@ -4878,7 +5001,7 @@ function update(dt) {
 //   CALL BACK. A dead line does not end the run: both phones hold, the guest dials the room again, the host re-sends
 //          the world, play goes on.
 // =====================================================================
-const NET_VERSION = 'v7.0';
+const NET_VERSION = 'v7.1';
 const ROOM_PREFIX = 'lastlift-co-';
 const ROOM_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const ROOM_KEY = 'lastlift.room.v1';
@@ -4909,6 +5032,7 @@ const Net = {
   claims: new Map(), zmap: new Map(), tomb: new Map(), hmap: new Map(), unk: new Map(),
   snapT: 0, stateT: 0, claimT: 0, buildT: 0, profT: 0, buildSig: '', rsT: -9, rqT: -9, overT: 0, graceT: 0, cntT: 0, tidyT: 0, freeT: 0,
   // the matchmaker line and the way back in
+  relays: [], relayAt: [], relayOk: 0, lastKind: '',          // plan B: the game over public message servers (see 09a_relay.js)
   sigUp: false, sigT: 0, sigNextT: 0, sigTries: 0, sigErrs: 0, idTaken: 0, lastSigErr: '', hb: 0,
   jn: null,                 // the guest's dialling loop: it keeps calling the room until it answers or the time is up
   down: false, downT: 0,    // the line died in the middle of a run: both phones hold while the guest calls back
@@ -5033,6 +5157,7 @@ const Net = {
   beat() {
     if (!this.mode) return;
     const now = this.wall();
+    this.relayBeat(now);
     // The matchmaker line is needed while there is no partner line (host waiting, guest dialling), and by the host
     // all the time: the partner may have to find the room again.
     if ((this.mode === 1 || !this.link) && window.Peer) {
@@ -5068,7 +5193,7 @@ const Net = {
   hide() {
     if (!this.mode) return;
     this.hiddenAt = this.wall();
-    if (this.link) { this.flushOut(); this.send(['aw', 1]); }
+    if (this.link) { this.flushOut(); this.send(['aw', 1]); if (this.link.flush) this.link.flush(true); }
   },
 
   // ---------------- joining: keep calling until the room answers ----------------
@@ -5088,7 +5213,8 @@ const Net = {
   },
   joinStart(resume) {
     const now = this.wall(), c = CONFIG.coop;
-    this.jn = { t0: now, deadline: now + (resume ? c.rejoinWait : c.joinWait), tries: 0, conn: null, connT: 0, nextT: now, answered: false, sawAnswer: 0, noRoom: 0, noAnswer: 0, iceFails: 0, resume: !!resume };
+    this.jn = { t0: now, deadline: now + (resume ? c.rejoinWait : c.joinWait), tries: 0, conn: null, connT: 0, nextT: now, answered: false, sawAnswer: 0, noRoom: 0, noAnswer: 0, iceFails: 0, resume: !!resume,
+      relSrv: -1, relFirst: 0, relT: 0, relN: '', relTried: 0, relNo: '' };
     if (!resume) this.note = 'Calling room ' + this.code + '...';
   },
   joinBeat(now) {
@@ -5096,7 +5222,16 @@ const Net = {
     if (this.link) { this.jn = null; return; }
     if (now > j.deadline) { this.joinGiveUp(); return; }
     const self = this, left = Math.max(0, Math.ceil(j.deadline - now)), p = this.peer, say = function (t) { if (!j.resume) self.note = t + '  (' + left + 's)'; };
-    if (!window.Peer || !(p && p.open && !p.disconnected && !p.destroyed)) { say('Reaching the matchmaker...'); return; }
+    // Plan B: the direct path is not opening (or the matchmaker is out of reach). Ask the room through a message server.
+    // The direct attempt keeps going alongside; whichever answers first is used.
+    // Only on proof that the direct way is not working: the path failed, the room did not answer twice, the matchmaker is out of reach,
+    // or the room has been missing from the matchmaker for a long time (the host may be reachable only through a server).
+    const noMatch = !window.Peer || !(p && p.open && !p.disconnected && !p.destroyed);
+    if (!noMatch) j.mmT = now; else if (!j.mmT) j.mmT = j.t0;
+    const relayGo = (j.resume && this.lastKind === 'SERVER') || j.iceFails > 0 || j.noAnswer >= 2 || (j.answered && now - j.connT > c.relayIce) ||
+      (noMatch && now - j.mmT > c.relayAfter) || (j.noRoom >= 3 && now - j.t0 > c.relayAfter * 2);
+    if (relayGo) { if (!this.relWhy) this.relWhy = JSON.stringify({ t: +(now - j.t0).toFixed(1), ice: j.iceFails, na: j.noAnswer, nr: j.noRoom, ans: j.answered, nm: noMatch, res: j.resume, lk: this.lastKind }); this.relayHello(now); }
+    if (!window.Peer || !(p && p.open && !p.disconnected && !p.destroyed)) { say(j.relSrv >= 0 ? 'Trying the backup route through a server...' : 'Reaching the matchmaker...'); return; }
     if (j.conn) {
       const pc = j.conn.peerConnection, age = now - j.connT;
       let sig = '', ice = '';
@@ -5104,7 +5239,7 @@ const Net = {
       if (!j.answered && sig === 'stable' && pc && pc.remoteDescription) { j.answered = true; j.sawAnswer++; j.connT = now; }
       const dead = ice === 'failed' || ice === 'closed' || now - j.connT > (j.answered ? c.iceWait : c.answerWait);
       if (dead) { if (j.answered) j.iceFails++; else j.noAnswer++; this.joinDrop(); j.nextT = now + 0.6; return; }
-      say(j.answered ? 'Found your partner. Opening a path between the phones...' : (age > 5.5 ? 'Room ' + this.code + ' is not answering. Your partner must have the game open on the room screen.' : 'Calling room ' + this.code + '...'));
+      say(j.relSrv >= 0 ? (j.answered ? 'No direct path. Trying the backup route through a server...' : 'Calling room ' + this.code + ', also through a server...') : (j.answered ? 'Found your partner. Opening a path between the phones...' : (age > 5.5 ? 'Room ' + this.code + ' is not answering. Your partner must have the game open on the room screen.' : 'Calling room ' + this.code + '...')));
       return;
     }
     if (now >= j.nextT) this.joinTry(now);
@@ -5132,7 +5267,8 @@ const Net = {
     this.joinDrop(); this.jn = null;
     if (j.resume && this.run) { this.onClose(false); return; }
     let msg;
-    if (j.sawAnswer > 0) msg = 'Found room ' + code + ', but the two phones could not open a path to each other (E3). One of you switch network (mobile data instead of Wi-Fi, or the other way round), then try again.';
+    if (j.relNo) { this.fail(j.relNo); return; }
+    if (j.sawAnswer > 0) msg = 'Found room ' + code + ', but no direct path opened, and the backup route through a server ' + (this.relayOk ? 'got no answer from your partner (E4). Both of you reload the page (both need v7.1), then try again.' : 'could not be reached (E5). Check your internet, then try again.');
     else if (j.noRoom > 0) msg = 'No room with the code ' + code + ' (E1). Check the letters. Your partner must keep the game open on the room screen.';
     else if (j.noAnswer > 0) msg = 'Room ' + code + ' did not answer (E2). Your partner must have the game open on the room screen. Ask them to look at it, then try again.';
     else msg = 'Could not reach the free matchmaker (E0). Check your internet, or try again in a minute.' + this.webHint();
@@ -5143,6 +5279,7 @@ const Net = {
     const md = conn.metadata || {}, sid = String(md.sid || '');
     const turnAway = function (why) { conn.on('open', function () { try { conn.send(JSON.stringify([[why]])); } catch (e) { /* ignore */ } setTimeout(function () { try { conn.close(); } catch (e) { /* ignore */ } }, 400); }); };
     if (this.mode !== 1) { try { conn.close(); } catch (e) { /* ignore */ } return; }
+    if (this.link && this.link.relay && !this.down && sid === this.peerSid) { try { conn.close(); } catch (e) { /* ignore */ } return; }      // already playing through a server: keep it
     if (this.run && this.peerSid && sid !== this.peerSid) {            // mid-run: only the same partner (the same open page) can come back
       turnAway('busy');
       if (this.down) this.onClose(false);            // the line is dead and somebody new is at the door with the room code: the partner reloaded the game. They cannot return to this run
@@ -5158,7 +5295,7 @@ const Net = {
     const self = this;
     this.pending = conn;
     conn.on('open', function () {
-      if (self.pending !== conn) { try { conn.close(); } catch (e) { /* ignore */ } return; }
+      if (self.pending !== conn || (self.link && self.link.relay && !self.down)) { if (self.pending === conn) self.pending = null; try { conn.close(); } catch (e) { /* ignore */ } return; }
       self.pending = null;
       if (conn.llSid) self.peerSid = conn.llSid;
       self.useLink(self.mode, self.wrap(conn));
@@ -5166,6 +5303,103 @@ const Net = {
     conn.on('data', function (d) { if (self.link && self.link.conn === conn) self.onData(d); });
     conn.on('close', function () { if (self.pending === conn) { self.pending = null; return; } if (self.link && self.link.conn === conn) self.linkDown(); });
     conn.on('error', function () { if (self.pending === conn) self.pending = null; });
+  },
+  // ---------------- plan B: the game through a public message server ----------------
+  // The host listens on every server in RELAY_SERVERS while its room is open. A guest whose direct path does not open
+  // says hello on one server at a time; the host answers on that server and from then on both talk through it.
+  relayWant() { return this.mode === 1 || (this.mode === 2 && (!!this.jn || !!(this.link && this.link.relay))); },
+  relayTopic(guestSid) { return RELAY_ROOT + this.code + (guestSid === undefined ? '/h' : '/g' + guestSid); },
+  relayBeat(now) {
+    if (typeof WebSocket === 'undefined' || !this.code) return;
+    if (!this.relayWant()) { if (this.relays.length) this.relayStop(); return; }
+    const want = this.mode === 1 ? this.relayTopic() : this.relayTopic(this.sid), self = this;
+    for (let i = 0; i < RELAY_SERVERS.length; i++) {
+      let L = this.relays[i];
+      if (L && !L.dead && L.topic !== want) { L.close(); L = this.relays[i] = null; }       // the room got a new code
+      if (L && !L.dead) { L.beat(); continue; }
+      if (now < (this.relayAt[i] || 0)) continue;
+      this.relayAt[i] = now + Math.min(20, 3 + (L ? (L.tries || 0) * 3 : 0));
+      const tries = L ? (L.tries || 0) + 1 : 0;
+      L = this.relays[i] = new MqttLink(RELAY_SERVERS[i], function (t, d) { if (self.relays[i] === L) self.onRelay(i, d); }, function (up) {
+        if (self.relays[i] !== L) return;
+        if (up) { L.tries = 0; self.relayOk++; if (self.mode === 1 && self.stage === 'opening') { self.stage = 'waiting'; self.note = ''; } }
+        else if (self.link && self.link.relay && self.link.srv === i) self.linkDown();      // the server under the game went away
+      });
+      L.tries = tries; L.topic = want; L.sub(want);
+    }
+  },
+  relayUp(i) { const L = this.relays[i]; return !!(L && L.up && !L.dead); },
+  anyRelayUp() { for (let i = 0; i < this.relays.length; i++) if (this.relayUp(i)) return true; return false; },
+  relayStop() { for (let i = 0; i < this.relays.length; i++) { const L = this.relays[i]; if (L) L.close(); } this.relays = []; this.relayAt = []; },
+  relayCtl(i, topic, obj) {
+    const L = this.relays[i]; if (!L || !L.up) return;
+    const b = new TextEncoder().encode(JSON.stringify(obj)), o = new Uint8Array(1 + b.length); o[0] = 0; o.set(b, 1);
+    L.pub(topic, o);
+  },
+  // GUEST: say hello on one server; if it stays quiet for a while, move on to the next one that is up.
+  relayHello(now) {
+    const j = this.jn, n = RELAY_SERVERS.length;
+    if (j.relSrv < 0 || !this.relayUp(j.relSrv) || now - j.relFirst > CONFIG.coop.relayTry) {
+      let pick = -1;
+      for (let k = 1; k <= n; k++) { const c = (j.relSrv + k + n) % n; if (this.relayUp(c)) { pick = c; break; } }
+      if (pick < 0) return;
+      if (pick !== j.relSrv || now - j.relFirst > CONFIG.coop.relayTry) { j.relSrv = pick; j.relFirst = now; j.relT = 0; j.relN = this.makeToken().slice(0, 8); j.relTried++; }
+    }
+    if (now - j.relT >= 1.2) { j.relT = now; this.relayCtl(j.relSrv, this.relayTopic(), { t: 'hello', sid: this.sid, v: NET_VERSION, n: j.relN, resume: j.resume ? 1 : 0 }); }
+  },
+  // A message from a server. First byte: 0 a control message (JSON), 1 game data.
+  onRelay(i, u8) {
+    if (!u8.length || !this.mode) return;
+    if (u8[0] === 1) {
+      const sl = u8[1], sid = sl ? new TextDecoder().decode(u8.subarray(2, 2 + sl)) : '', l = this.link, self = this;
+      if (!l || !l.relay || l.srv !== i || (this.mode === 1 && sid !== l.sid)) return;
+      relayUnpack(u8.subarray(2 + sl), function (d) { if (self.link === l) self.onData(d); });
+      return;
+    }
+    let m; try { m = JSON.parse(new TextDecoder().decode(u8.subarray(1))); } catch (e) { return; }
+    if (!m || typeof m !== 'object') return;
+    if (this.mode === 1 && m.t === 'hello') this.onRelayHello(i, m);
+    else if (this.mode === 2 && this.jn && this.jn.relSrv === i && m.n === this.jn.relN) {
+      if (m.t === 'ok') { this.peerSid = ''; this.useLink(2, this.relayLink(i, this.relayTopic(), this.sid)); }
+      else if (m.t === 'no') { this.jn.relNo = m.why === 'busy' ? 'Your partner is in the middle of a run that you are no longer part of (a reloaded page cannot return to a run). Join again when they are back in the room.' : (m.why === 'ver' ? 'You two have different versions of the game. Both reload the page, then try again.' : 'That room already has two players.'); this.joinGiveUp(); }
+    }
+  },
+  // HOST: a guest says hello through a server. The same checks as a direct call (onIncoming).
+  onRelayHello(i, m) {
+    const sid = String(m.sid || '').slice(0, 24), back = this.relayTopic(sid);
+    if (!sid) return;
+    const no = function (self, why) { self.relayCtl(i, back, { t: 'no', why: why, n: m.n }); };
+    if (m.v !== NET_VERSION) { no(this, 'ver'); return; }
+    if (this.run && this.peerSid && sid !== this.peerSid) { no(this, 'busy'); if (this.down) this.onClose(false); return; }
+    if (this.link && !this.down && this.peerSid && sid !== this.peerSid) { no(this, 'full'); return; }
+    this.relayCtl(i, back, { t: 'ok', n: m.n });
+    const l = this.link;
+    if (l && l.relay && l.srv === i && l.sid === sid && !this.down) return;          // a repeated hello: it is already linked
+    if (this.pending) { const pd = this.pending; this.pending = null; try { pd.close(); } catch (e) { /* ignore */ } }
+    this.peerSid = sid;
+    this.useLink(1, this.relayLink(i, back, sid));
+  },
+  // The link object for a server route: everything goes in one ordered stream, packed at most 25 times a second.
+  relayLink(i, topic, mySid) {
+    const self = this, head = new Uint8Array(2 + mySid.length);
+    head[0] = 1; head[1] = mySid.length; head.set(new TextEncoder().encode(mySid), 2);
+    const link = {
+      relay: true, srv: i, sid: this.mode === 1 ? this.peerSid : '', q: [], qb: 0, lastF: 0, closed: false,
+      send(d) { if (this.closed) return; this.q.push(d); this.qb += typeof d === 'string' ? d.length : d.byteLength; if (this.qb > 300000) { this.q.length = 0; this.qb = 0; } },
+      fast(d) { if (this.qb < 60000) this.send(d); },                      // positions are dropped rather than queued behind a slow server
+      flush(force) {
+        if (!this.q.length) return;
+        const now = Date.now();
+        if (!force && now - this.lastF < 40) return;
+        const L = self.relays[i];
+        if (!L || !L.up) return;
+        const body = relayPack(this.q), o = new Uint8Array(head.length + body.length);
+        o.set(head); o.set(body, head.length);
+        if (L.pub(topic, o)) { this.q.length = 0; this.qb = 0; this.lastF = now; }
+      },
+      close() { if (!this.closed) { this.flush(true); this.closed = true; } }
+    };
+    return link;
   },
   // The two lanes of a real connection. `send` never loses anything and keeps the order. `fast` never waits: what does not
   // get through is gone. If the fast lane cannot be opened, positions ride the safe lane, as they did in v6.
@@ -5212,9 +5446,10 @@ const Net = {
     const old = this.link;
     if (old && old !== link) { try { old.close(); } catch (e) { /* ignore */ } }
     const back = this.run && (this.down || !!old);
+    if (this.jn && this.jn.conn && this.jn.conn !== link.conn) this.joinDrop();      // a direct attempt still running beside the server route
     this.mode = mode; this.link = link; this.down = false; this.jn = null; this.err = ''; this.note = '';
     this.lastRx = this.clock; this.wakeT = 0; this.inbox.length = 0; this.out.length = 0;
-    this.lastSnapSeq = -1; this.lastStateSeq = -1; this.offs.length = 0; this.rtInit = false; this.echoOk = false; this.kind = '';
+    this.lastSnapSeq = -1; this.lastStateSeq = -1; this.offs.length = 0; this.rtInit = false; this.echoOk = false; this.kind = link.relay ? 'SERVER' : '';
     if (!this.sid) this.sid = this.makeToken().slice(0, 10);
     PEER.away = false;
     if (!this.run) { this.stage = 'lobby'; this.ready = false; PEER.ready = false; PEER.ver = ''; PEER.name = ''; PEER.up = {}; }
@@ -5230,7 +5465,7 @@ const Net = {
   linkDown() {
     if (!this.mode) return;
     const l = this.link; this.link = null;
-    if (l) { try { l.close(); } catch (e) { /* ignore */ } }
+    if (l) { this.lastKind = l.relay ? 'SERVER' : this.kind; try { l.close(); } catch (e) { /* ignore */ } }
     this.out.length = 0; this.sigNextT = 0; this.wakeT = 0;
     if (this.run) {                         // mid-run: hold, and get the line back
       if (!this.down) { this.down = true; this.downT = this.wall(); }
@@ -5247,6 +5482,7 @@ const Net = {
     const shut = function () { try { if (l) l.close(); } catch (e) { /* ignore */ } try { if (pd) pd.close(); } catch (e) { /* ignore */ } try { if (p) p.destroy(); } catch (e) { /* ignore */ } };
     if (l && !quiet) { try { l.send(JSON.stringify([['bye']])); } catch (e) { /* ignore */ } }
     if (l && l.conn && !quiet) setTimeout(shut, 350); else shut();      // give the goodbye a moment to get out before the line closes
+    this.relayStop();
     if (this.hb) { clearInterval(this.hb); this.hb = 0; }
     if (this.lock) { try { this.lock.release(); } catch (e) { /* ignore */ } this.lock = null; }
     this.link = null; this.peer = null; this.pending = null; this.jn = null; this.mode = 0; this.stage = 'off'; this.code = ''; this.note = ''; this.ready = false;
@@ -5875,6 +6111,7 @@ const Net = {
       this.profT -= dt;
       if (this.profT <= 0) { this.profT = 0.5; this.sendProfile(); this.sendCfg(); }
       this.flushOut();
+      if (this.link.flush) this.link.flush(false);
       return;
     }
     if (this.down && this.wall() - this.downT > c.rejoinWait) { this.onClose(false); return; }
@@ -5911,6 +6148,7 @@ const Net = {
     }
     this.stateT -= dt;
     if (this.stateT <= 0) { this.stateT = 1 / c.stateHz; this.sendState(); }
+    if (this.link && this.link.flush) this.link.flush(false);
   }
 };
 // Short and long run lengths are a deploy choice. Stored in the save, written into CONFIG.tune.runMinutes when a run starts.
@@ -6733,7 +6971,7 @@ function drawMenu(g) {
   goldBadge(g, rightX, 14 * s, s);
   const bw = 310 * s;
   if (G.menu === 'main') {
-    spaced(g, 'V7   SURVIVE. KILL THE BOSS. TAKE THE LIFT. ALONE OR WITH A PARTNER.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
+    spaced(g, 'V7.1   SURVIVE. KILL THE BOSS. TAKE THE LIFT. ALONE OR WITH A PARTNER.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
     const by0 = ty + size * 0.16 + 40 * s, gap = 6 * s, bh = Math.min(46 * s, (H - by0 - 38 * s) / 6 - gap);
     let open = 0;
     for (let i = 0; i < CONFIG.armory.length; i++) { const a = CONFIG.armory[i]; if (metaLv(a.id) < a.max && meta.gold >= armoryCost(a)) open++; }
@@ -6977,7 +7215,7 @@ function drawCoopMenu(g, tx, top, backY, bh, s) {
     spaced(g, Net.code, W / 2, cy + cs * 0.18, cs, F_TITLE, '#ffd76a', cs * 0.22, 'center');
     fitTxt(g, 'Your partner opens the game, taps CO-OP, then JOIN A GAME, and types these letters.', W / 2, cy + cs * 0.5, 13 * s, w, F_UI, '#cfdcf0', 'center', '600');
     // is the room reachable right now? (the line to the matchmaker can drop while you are in another app: it is called again by itself)
-    fitTxt(g, Net.sigUp ? 'ROOM IS OPEN. You can switch apps to send the code: the room keeps it.' : 'GETTING THE ROOM BACK ONLINE...  The code stays the same.', W / 2, cy + cs * 0.5 + 20 * s, 12.5 * s, w, F_UI, Net.sigUp ? '#7dffb0' : '#ffd76a', 'center', '700');
+    fitTxt(g, (Net.sigUp || Net.anyRelayUp()) ? 'ROOM IS OPEN. You can switch apps to send the code: the room keeps it.' : 'GETTING THE ROOM BACK ONLINE...  The code stays the same.', W / 2, cy + cs * 0.5 + 20 * s, 12.5 * s, w, F_UI, (Net.sigUp || Net.anyRelayUp()) ? '#7dffb0' : '#ffd76a', 'center', '700');
     if (Net.note) fitTxt(g, Net.note, W / 2, cy + cs * 0.5 + 40 * s, 12.5 * s, w, F_UI, '#9fd4ff', 'center', '700');
     UI.button(g, 'coShare', 'SEND AN INVITE LINK', W - tx - 300 * s, backY, 300 * s, bh, shareInvite, { center: true, size: bh * 0.42, accent: '#7dffb0' });
     UI.button(g, 'coNew', 'NEW CODE', tx + 200 * s, backY, 150 * s, bh, function () { Net.openHost(true); }, { center: true, size: bh * 0.4 });
@@ -6987,7 +7225,7 @@ function drawCoopMenu(g, tx, top, backY, bh, s) {
   // the lobby: both connected
   const host = Net.mode === 1, colW = (w - 16 * s) / 2, y = top + 26 * s, ph = Math.min(150 * s, backY - y - 70 * s);
   spaced(g, 'LOBBY. ROOM ' + (Net.code || '') + (host ? '.  YOU ARE THE HOST' : '.  YOUR PARTNER HOSTS'), tx, top + 14 * s, 12 * s, F_UI, '#9fb3d1', 1.6 * s, 'left', '700');
-  if (Net.kind) txt(g, Net.kind === 'RELAY' ? 'LINK: THROUGH A RELAY' : 'LINK: DIRECT', W - tx, top + 14 * s, 11 * s, F_UI, Net.kind === 'RELAY' ? '#ffd76a' : '#7dffb0', 'right', 'alphabetic', '700');
+  if (Net.kind) txt(g, Net.kind === 'SERVER' ? 'LINK: THROUGH A SERVER (SLOWER, IT WORKS)' : Net.kind === 'RELAY' ? 'LINK: THROUGH A RELAY' : 'LINK: DIRECT', W - tx, top + 14 * s, 11 * s, F_UI, Net.kind === 'RELAY' ? '#ffd76a' : '#7dffb0', 'right', 'alphabetic', '700');
   // you
   panel(g, tx, y, colW, ph);
   const guns = CONFIG.gunOrder.filter(isUnlocked), gi = Math.max(0, guns.indexOf(CONFIG.guns[st.gun] && isUnlocked(st.gun) ? st.gun : 'pistol')), gun = CONFIG.guns[guns[gi]];
