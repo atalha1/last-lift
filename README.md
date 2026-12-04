@@ -24,5 +24,5 @@ networks block direct connections. Try the same Wi-Fi first.
 
 ## Versions
 
-Current version: v6. Older versions stay playable, each with its own save:
-https://atalha1.github.io/last-lift/v5/ and https://atalha1.github.io/last-lift/v4/
+Current version: v7 (co-op rebuilt for phones on two different networks: one hold for both players, a shared level, call-back after a dropped line).
+Older versions stay playable: https://atalha1.github.io/last-lift/v6/ (same save as v7), https://atalha1.github.io/last-lift/v5/ and https://atalha1.github.io/last-lift/v4/
