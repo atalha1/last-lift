@@ -668,12 +668,22 @@ const Save = {
     try {
       str = String(str || '').trim();
       if (!/^LL[456]\./.test(str)) return false;                                        // v4 and v5 codes still load
-      const okk = this.merge(JSON.parse(window.atob(str.slice(4))));
+      const d = JSON.parse(window.atob(str.slice(4)));
+      if (!d || typeof d !== 'object') return false;
+      // A code REPLACES your save. It used to be mixed into it: unlocks and Armory levels you already had stayed, so a
+      // "start from zero" code could not take anything away and two friends' codes blended into one.
+      const fresh = JSON.parse(SAVE_FRESH);
+      for (const k in fresh) this.data[k] = fresh[k];
+      const okk = this.merge(d);
       if (okk) this.write();
       return okk;
     } catch (e) { return false; }
   }
 };
+
+const SAVE_FRESH = JSON.stringify(Save.data);      // a brand-new save, as text (taken before anything is loaded)
+// The code that puts a phone back to the very start: no gold, no Armory, no unlocks, no wins.
+function freshCode() { try { return 'LL6.' + window.btoa(SAVE_FRESH); } catch (e) { return ''; } }
 
 // ---- dense object pool: live items are items[0..count) ---------------
 function Pool(cap, factory) {
@@ -6913,7 +6923,8 @@ const Tune = {
   def(t) { return getPath(DEFAULTS, t.key); },
   applySaved() {
     const tv = Save.data.tuning;
-    for (let i = 0; i < TUNABLES.length; i++) { const t = TUNABLES[i]; if (typeof tv[t.key] === 'number') setPath(CONFIG, t.key, tv[t.key]); }
+    // every dial: the saved value, or back to normal when the save has none (a loaded code replaces the dials too)
+    for (let i = 0; i < TUNABLES.length; i++) { const t = TUNABLES[i]; setPath(CONFIG, t.key, typeof tv[t.key] === 'number' ? tv[t.key] : getPath(DEFAULTS, t.key)); }
   },
   values() { const o = {}; for (let i = 0; i < TUNABLES.length; i++) o[TUNABLES[i].key] = getPath(CONFIG, TUNABLES[i].key); return o; },
   // The dials that are not at their normal value right now, as short text. Empty when everything is normal.
@@ -7277,7 +7288,7 @@ function drawMenu(g) {
   goldBadge(g, rightX, 14 * s, s);
   const bw = 310 * s;
   if (G.menu === 'main') {
-    spaced(g, 'V8   SURVIVE. KILL THE BOSS. TAKE THE LIFT. ALONE OR WITH A PARTNER.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
+    spaced(g, 'V8.1   SURVIVE. KILL THE BOSS. TAKE THE LIFT. ALONE OR WITH A PARTNER.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
     const by0 = ty + size * 0.16 + 40 * s, gap = 6 * s, bh = Math.min(46 * s, (H - by0 - 38 * s) / 6 - gap);
     let open = 0;
     for (let i = 0; i < CONFIG.armory.length; i++) { const a = CONFIG.armory[i]; if (metaLv(a.id) < a.max && meta.gold >= armoryCost(a)) open++; }
@@ -8760,7 +8771,7 @@ function boot() {
 window.__LL = {
   CONFIG: CONFIG, DEFAULTS: DEFAULTS, TUNABLES: TUNABLES, G: G, P: P, PEER: PEER, Net: Net, NET_VERSION: NET_VERSION, Input: Input, UI: UI, Tune: Tune, Save: Save, Sfx: Sfx, Game: Game,
   weaponNums: weaponNums, statEffect: statEffect, pairMult: pairMult, runMinSetting: runMinSetting, zombieTouch: zombieTouch, updateGhost: updateGhost, revivePlayer: revivePlayer, JoinBox: JoinBox, shareInvite: shareInvite,
-  ME: ME, Rep: Rep, heal: heal, swarmMult: swarmMult, gridBuild: gridBuild, sweepZombies: sweepZombies, fmtBig: fmtBig, killPlayer: killPlayer, xpForLevelA: xpForLevelA, HOLD_TEXT: HOLD_TEXT, NET_ICE: NET_ICE, updateReplicas: updateReplicas, pauseGame: pauseGame, resumeGame: resumeGame,
+  ME: ME, Rep: Rep, freshCode: freshCode, Tune: Tune, heal: heal, swarmMult: swarmMult, gridBuild: gridBuild, sweepZombies: sweepZombies, fmtBig: fmtBig, killPlayer: killPlayer, xpForLevelA: xpForLevelA, HOLD_TEXT: HOLD_TEXT, NET_ICE: NET_ICE, updateReplicas: updateReplicas, pauseGame: pauseGame, resumeGame: resumeGame,
   pools: { zombies: zombies, bullets: bullets, particles: particles, casings: casings, decals: decals, corpses: corpses, texts: texts, pickups: pickups, spits: spits, acids: acids, arcs: arcs, orbs: orbs, mines: mines, novas: novas },
   update: update, render: render, frame: frame, startRun: startRun, quitToMenu: quitToMenu, setState: setState,
   buildCity: buildCity, mapConnected: mapConnected, computeFlow: computeFlow, solidAt: solidAt, solidPx: solidPx,
