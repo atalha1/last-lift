@@ -97,7 +97,7 @@
 <script>
 (function () {
 'use strict';
-// LAST LIFT v7.3 — a horde survival Operation, alone or with a partner. One file, vanilla JS + canvas, WebAudio synth, no assets.
+// LAST LIFT v8 — a horde survival Operation, alone or with a partner. One file, vanilla JS + canvas, WebAudio synth, no assets.
 // Sections: 1 CONFIG, 2 utilities, 3 input, 4 audio, 5 map (+5b map art), 6 entities (+6b aim and guns), 7 perks,
 //           8 game states, 9 UI (+9b screens), 10 rendering, 11 main loop.
 // Tuning: press ` in game (phones: 4-finger tap, or 3 quick taps on the timer). Every number is in CONFIG below.
@@ -145,8 +145,10 @@ const CONFIG = {
     staminaRegen: 16,     // per second while not sprinting
     staminaRegenDelay: 0.5,
     staminaExhaust: 22,   // after running dry, stamina must refill to this before sprinting again
-    invuln: 0.6,          // seconds of invulnerability after a hit
-    maxHitShare: 0.6,     // no single hit takes more than this share of your max health: you cannot be one-shot
+    invuln: 0.5,          // seconds of invulnerability after a hit
+    maxHitShare: 0.4,     // no single hit takes more than this share of your max health: nothing kills you in one hit or two
+    regenDelay: 2.5,      // REGEN pauses this long after every hit: it heals you between fights, not inside one
+    swarmPer: 0.15, swarmMax: 1.2,   // SWARM: each extra zombie touching you adds this much to a bite, up to +swarmMax. Standing in a pack is what kills
     medkitHeal: 0.5,      // share of max health
     medkitStart: 1,
     medkitMax: 1,
@@ -195,7 +197,7 @@ const CONFIG = {
     area:   { name: 'AREA',         per: 0.12,  unit: '%', boosts: ['launcher', 'tesla', 'flamer', 'saws', 'mines'], text: 'Blasts, flames, arcs and blades reach further' },
     health: { name: 'MAX HEALTH',   per: 0.20,  unit: '%', boosts: 'you', text: 'More health, and heals the difference' },
     armor:  { name: 'ARMOR',        per: 15,    unit: '',  boosts: 'you', text: 'Cuts every hit you take' },
-    regen:  { name: 'REGEN',        per: 0.005, unit: '%', boosts: 'you', text: 'Of your max health back, every second' },
+    regen:  { name: 'REGEN',        per: 0.005, unit: '%', boosts: 'you', text: 'Of your max health back, every second (waits 2.5s after a hit)' },
     speed:  { name: 'MOVE SPEED',   per: 0.06,  unit: '%', boosts: 'you', text: 'Walk and sprint faster' },
     pickup: { name: 'PICKUP RANGE', per: 0.30,  unit: '%', boosts: 'you', text: 'XP and gold fly to you from further away' },
     xp:     { name: 'XP GAIN',      per: 0.08,  unit: '%', boosts: 'you', text: 'More XP from every orb' }
@@ -269,9 +271,9 @@ const CONFIG = {
   // AUGMENTS: one choice of three after every mini boss. Rare, run-changing, some with a price.
   augments: {
     ricochet:   { name: 'Ricochet',       text: ['Bullets bounce to a second zombie', 'instead of stopping'] },
-    explosive:  { name: 'Chain Reaction', text: ['1 in 5 kills explodes', 'for 40% of its max health'] },
-    vampire:    { name: 'Vampire',        text: ['Every kill heals 0.5% of your max health'] },
-    glass:      { name: 'Glass Cannon',   text: ['Damage +40%'], bad: ['Max health -30%'] },
+    explosive:  { name: 'Chain Reaction', text: ['1 in 5 kills explodes like a grenade', 'Grows with your DAMAGE'] },
+    vampire:    { name: 'Vampire',        text: ['Every kill heals 0.5% of your max health', '(at most 1.5% a second)'] },
+    glass:      { name: 'Glass Cannon',   text: ['Damage +40%'], bad: ['Max health -20%'] },
     secondWind: { name: 'Second Wind',    text: ['Revive once with 40% health', 'and a knockback shockwave'] },
     lastStand:  { name: 'Last Stand',     text: ['Below 35% health:', 'damage +50%, fire rate +30%'] },
     reflex:     { name: 'Reflex',         text: ['When you get hurt, zombies slow to a crawl', 'for 2.5s. Recharges in 20s'] },
@@ -397,7 +399,10 @@ const CONFIG = {
   // ENEMY SCALING over the Operation (minutes). Health grows on a curve. Damage grows slowly and is CAPPED,
   // so armor and health stay worth having. Overtime keeps health compounding and adds speed.
   scale: {
-    hpPerMin: 0.12, hpQuad: 0.014,          // zombie health x (1 + hpPerMin*min + hpQuad*min^2) x difficulty
+    hpPerMin: 0.12, hpQuad: 0.014,          // zombie health x (1 + hpPerMin*min + hpQuad*min^2) x difficulty. Bosses and mutants: this curve, always
+    hpGrow: 1.16, growFrom: 5,              // from minute growFrom (of 15) on, ordinary zombies also compound: x hpGrow for every further minute
+    rampStart: 0.5, rampMin: 5,             // difficulty fades in: the health and damage multipliers of a difficulty start at (multiplier ^ rampStart)
+                                            // and reach full strength after rampMin (of 15) minutes. A hard run no longer opens at full strength
     dmgPerMin: 0.05, dmgCap: 1.9,           // zombie damage x min(dmgCap, 1 + dmgPerMin*min) x difficulty
     speedPerMin: 0.015, speedMax: 1.25,
     xpPow: 0.62,                            // XP per kill grows with zombie health ^ this
@@ -429,8 +434,9 @@ const CONFIG = {
   // Gold, crates and Access Cards are your own. The horde is bigger and tougher.
   // The world moves only while both of you are there: cards, pause, a dropped line or a switched app hold it for both.
   coop: {
-    hp: 1.4, spawn: 1.35,           // zombie health and spawn rate against two players (together: about twice the horde to chew through)
-    bossHp: 1.43,                   // bosses, on top of `hp`: about double the health of a solo boss
+    hp: 1.5, spawn: 1.35,           // zombie health and spawn rate against two players (two builds, two sets of gadgets: the horde has to be more than double)
+    grow: 1.02,                    // and the horde's health compounds this much faster per minute (of 15) than a solo horde
+    bossHp: 1.33,                   // bosses, on top of `hp`: about double the health of a solo boss
     reviveTime: 4, reviveRadius: 62, reviveHp: 0.4, reviveInvuln: 2.5,     // stand on a downed partner this long to pick them up
     xpShare: 0.55,                  // the team level counts this much of the pooled XP. Two players kill about twice as fast, so without it the
                                     // card screens (which freeze both phones) came every ~12 s. At 0.55 levels come at about the solo pace
@@ -509,13 +515,15 @@ const CONFIG = {
   // numbers behind the augments
   perks: {
     secondWindHp: 0.40, secondWindRadius: 280, secondWindForce: 760,
-    vampireHeal: 0.005,
-    glassDamage: 0.40, glassHp: 0.30,
+    vampireHeal: 0.005, vampireCap: 0.015,  // per kill, and the most it heals in one second (shares of max health)
+    glassDamage: 0.40, glassHp: 0.20,
     shieldCd: 14,
     frenzyPerKill: 0.015, frenzyCap: 0.30, frenzyDecay: 4,
     incendiary: 0.35, burnTime: 3,
     ricochetRange: 190,
-    explosiveChance: 0.20, explosiveHp: 0.4, explosiveRadius: 72,
+    // Chain Reaction and Inferno used to explode for a share of the dead zombie's max health. The tougher the horde got, the harder it
+    // blew itself up: half of all damage in a late run, whatever you had built. Now they hit like your other weapons: a set blast x your DAMAGE.
+    explosiveChance: 0.20, explosiveDmg: 120, explosiveRadius: 72, infernoDmg: 140,
     lastStandHp: 0.35, lastStandDamage: 1.5, lastStandRate: 1.3,
     reflexSlow: 0.35, reflexTime: 2.5, reflexCd: 20,
     paramedicThreshold: 0.25
@@ -2185,10 +2193,11 @@ const G = {
   barrels: [], lights: [], rings: [], delayed: [],
   shake: 0, shakeX: 0, shakeY: 0, hitStop: 0, timeScale: 1, slowmoT: 0, pendingLevels: 0, bountyQ: 0, cardKind: 'level',
   toasts: [], flash: 0, hurtFx: 0, lastXpText: 0, lastCritText: 0,
-  spawnAcc: 0, flowT: 0, flankT: 0, hpMul: 1, speedMul: 1, dmgMul: 1, xpScale: 1, cityScaleAtLift: 1,
+  spawnAcc: 0, flowT: 0, flankT: 0, hpMul: 1, bossMul: 1, speedMul: 1, dmgMul: 1, xpScale: 1, cityScaleAtLift: 1,
   crowdAwake: false, near: 0, dormantN: 0, smokeT: 0, mutantPending: 0, runTime: 0, uidSeq: 1, typeSeen: {}, spitGate: 0, masteryQ: [], chronoT: 0, chronoCd: 0, diff: CONFIG.difficulty[0], diffIdx: 0, pace: 1, scaleT: 0, runActive: false, bossQ: [], chalT: 1, otMinis: 0, pauseTab: 0, warn1: false, armSel: 0, lean: false, leanT: 0, chalPage: 0, guidePage: 0, goldOT: 0, leapGate: 0,
   burst: 0, burstT: 0, burstAng: -1, hordeT: 0, hordeN: 0, lullT: 0, storyMutIdx: 0,
   gold: 0, runLen: 900, miniIdx: 0, bossSpawned: false, bossDead: false, bossZ: null, overtime: false, overtimeT: 0, otMiniT: 0,
+  src: {}, healed: 0, tookRaw: 0, took: 0, hurtBy: {}, revives: 0,
   accessQ: 0, augQ: 0, bankQ: 0, bankT: 0, cardWaitT: 0, crateT: 0, evoFlash: 0, evoName: '', doneNow: [], runCt: { elites: 0, minis: 0, crates: 0, evolves: 0 }, magnetT: 0,
   roof: { wave: 0, waveT: 0, heli: false, extractT: 0, queues: [0, 0, 0, 0], emitT: 0, trickleT: 0, done: false, doneT: 0 },
   endless: { wave: 0, waveT: 0, mutantT: 0 },
@@ -2247,7 +2256,10 @@ function addRing(x, y, r0, r1, life, col, width) {
 }
 function addShake(a) { if (!GHOST) G.shake = Math.min(CONFIG.shake.max, G.shake + a); }
 // Take health off a zombie and count what was really dealt (overkill does not count).
-function hitHp(z, dmg) { const b = z.hp; z.hp -= dmg; if (b > 0) G.dmgDone += dmg < b ? dmg : b; }
+// SRC: which of your weapons is dealing damage right now ('gun', a gadget id, 'chain' for the Chain Reaction augment).
+// Every point of damage is booked under it, for the stats screen after the run (G.src).
+let SRC = 'gun';
+function hitHp(z, dmg) { const b = z.hp; z.hp -= dmg; if (b > 0) { const c = dmg < b ? dmg : b; G.dmgDone += c; G.src[SRC] = (G.src[SRC] || 0) + c; } }
 function burst(x, y, n, col, s0, s1, l0, l1, size, glow, dir, spread) {
   if (G.lean) n = (n + 1) >> 1;
   for (let i = 0; i < n; i++) {
@@ -2293,7 +2305,7 @@ function spawnAcid(x, y, r, life, dmg) {
   return a;
 }
 function spawnFire(x, y, r, life, dps) { const a = spawnAcid(x, y, r, life, dps); a.fire = true; a.ghost = GHOST; }
-function heal(v) { P.hp = Math.min(maxHp(), P.hp + v); }
+function heal(v) { const b = P.hp; P.hp = Math.min(maxHp(), P.hp + v); if (P.hp > b) G.healed += P.hp - b; }
 
 // ---- spatial grid for zombies (cell = 64px) ----
 const GRID = 64;
@@ -2325,7 +2337,11 @@ function hurtPlayer(dmg, sx, sy, knock, who) {
     return false;
   }
   G.lastHurtBy = who || 'unknown';
-  dmg = Math.min(dmg * armorMult(), maxHp() * CONFIG.player.maxHitShare);     // armor: hit x 100 / (100 + armor). And never a one-shot
+  const rawDmg = dmg;
+  dmg = Math.min(dmg * armorMult(), maxHp() * CONFIG.player.maxHitShare);     // armor: hit x 100 / (100 + armor). And no hit takes more than a set share
+  P.regenT = CONFIG.player.regenDelay;                                         // regen waits a moment after every hit
+  dmg = Math.min(dmg, Math.max(0, P.hp));
+  G.tookRaw += rawDmg; G.took += dmg; Rep.hurt(G.lastHurtBy, dmg);
   P.hp -= dmg; P.invuln = CONFIG.player.invuln; G.hurtFx = 1;
   Sfx.play('hurt'); addShake(CONFIG.shake.hurt);
   if ((P.perks.reflex || 0) > 0 && G.chronoCd <= 0 && P.hp > 0) {   // reflex: the world slows down when you get hurt
@@ -2408,7 +2424,7 @@ function spawnZombie(type, x, y, noElite) {
   if (!noElite && type !== ZT_MUTANT && G.scaleT > el.start && Game.inRun() && rand() < el.chanceMax * clamp((G.scaleT - el.start) / el.ramp, 0.25, 1)) z.elite = true;
   z.r = (type === ZT_MUTANT ? cfg.radius : cfg.radius * rrange(0.93, 1.08)) * (z.elite ? el.size : 1);
   z.wr = Math.min(z.r, cfg.wallRadius || z.r);
-  z.hp = z.maxHp = Math.max(1, cfg.hp * G.hpMul * (z.elite ? el.hp : 1));
+  z.hp = z.maxHp = Math.max(1, cfg.hp * (type === ZT_MUTANT ? G.bossMul : G.hpMul) * (z.elite ? el.hp : 1));
   z.speedMul = (1 + (rand() * 2 - 1) * CONFIG.zombies.speedVar) * (z.elite ? el.speed : 1);
   z.face = rand() * TAU; z.anim = rand() * 10; z.phase = rand() * TAU;
   z.slowT = 0; z.flash = 0; z.atkCd = 0.3; z.dormant = false; z.wakeT = 0; z.hx = x; z.hy = y;
@@ -2416,7 +2432,7 @@ function spawnZombie(type, x, y, noElite) {
   z.flank = rand() < (cfg.flank || 0); z.side = rand() * 2 - 1;
   z.st = 0; z.stT = 0; z.cd = 1.5; z.cdx = 1; z.cdy = 0; z.hasGear = false; z.hitPlayer = false; z.lunge = 0;
   z.lungeT = 0; z.lungeCd = rrange(0.3, 1.5); z.spitCd = rrange(0.8, 2.2); z.spitT = 0; z.fuse = -1;
-  z.burnT = 0; z.burnDps = 0; z.burnAcc = 0; z.sawT = 0; z.inferno = false; z.boss = 0; z.bossKind = ''; z.bname = ''; z.novaT = 0; z.volleyT = 0; z.summonT = 0; z.stuck = 0; z.flowT = 0; z.farT = 0; z.leapT = 0;
+  z.burnT = 0; z.burnDps = 0; z.burnAcc = 0; z.burnSrc = ''; z.sawT = 0; z.inferno = false; z.boss = 0; z.bossKind = ''; z.bname = ''; z.novaT = 0; z.volleyT = 0; z.summonT = 0; z.stuck = 0; z.flowT = 0; z.farT = 0; z.leapT = 0;
   z.tg = 0; z.tlos = false; z.sawT2 = 0; z.fxBurn = 0; z.nx = x; z.ny = y; z.nvx = 0; z.nvy = 0; z.nface = z.face; z.age = 0; z.seenSeq = 0; z.claimT = -9; z.rec = null;
   z.bn = 0; z.bh = 0; z.evx = 0; z.evy = 0; z.upT = 0;      // the guest's record of its path (see Net.addPoint)
   if ((type === ZT_SPITTER || type === ZT_BLOATER) && !G.typeSeen[type] && Game.inRun() && !Net.guest) {
@@ -2502,12 +2518,13 @@ function killZombie(z, dx, dy, noReward) {
     spawnOrb(z.x, z.y, cfg.xp * (z.elite ? el.xp : 1) * G.xpScale * (z.boss ? 0.6 : 1), 0);
     if (z.elite) { spawnOrb(z.x, z.y, 0, el.gold); G.runCt.elites++; }
     else if (rand() < CONFIG.orbs.goldChance) spawnOrb(z.x, z.y, 0, 1);
-    if ((P.perks.vampire || 0) > 0 && P.alive) heal(maxHp() * pc.vampireHeal);
+    // vampire: every kill heals, but only so much a second (a late-game horde used to make you unkillable)
+    if ((P.perks.vampire || 0) > 0 && P.alive && P.vampT > 0) { const v = Math.min(maxHp() * pc.vampireHeal, P.vampT * maxHp()); P.vampT -= v / maxHp(); heal(v); }
     if (P.perks.frenzy) P.frenzy = Math.min(40, P.frenzy + 1);
     if (!big && (P.perks.explosive || 0) > 0 && rand() < pc.explosiveChance)       // chain reaction: it goes off like a bomb
-      G.delayed.push({ kind: 0, t: 0.07, x: z.x, y: z.y, r: pc.explosiveRadius, dmg: z.maxHp * pc.explosiveHp, vs: 1, raw: true, ghost: false });
+      G.delayed.push({ kind: 0, t: 0.07, x: z.x, y: z.y, r: pc.explosiveRadius, dmg: pc.explosiveDmg * dmgMult(), vs: 1, raw: true, ghost: false, src: 'chain' });
     if (!big && z.burnT > 0 && z.inferno)                                           // inferno: burning zombies burst into flames
-      G.delayed.push({ kind: 0, t: 0.06, x: z.x, y: z.y, r: 64 * areaMult(), dmg: z.maxHp * 0.45, vs: 1, raw: true, burn: z.burnDps, ghost: false });
+      G.delayed.push({ kind: 0, t: 0.06, x: z.x, y: z.y, r: 64 * areaMult(), dmg: pc.infernoDmg * dmgMult(), vs: 1, raw: true, burn: z.burnDps, ghost: false, src: 'flamer' });
   }
   burst(z.x, z.y, big ? 46 : 8, goo ? 10 : 0, 60, big ? 420 : 260, 0.3, 0.75, big ? 5 : 3, false, Math.atan2(dy, dx), big ? 6.3 : 2.2);
   burst(z.x, z.y, big ? 16 : 3, 3, 80, 300, 0.08, 0.2, 2.5, true);
@@ -2576,6 +2593,18 @@ function zTarget(z) {
 function anyAlive() { return ME.alive || (PEER.active && PEER.alive); }
 // A zombie against YOU (the player on this phone): bodies block, attacks hurt. Runs on both phones in co-op,
 // so what touches you on your screen is what hits you.
+// SWARM: the more zombies are on you at the moment of a bite, the harder it lands. One stray zombie bites as before;
+// standing still inside a pack is what kills. Counted once a frame.
+let swarmAt = -1, swarmVal = 1;
+function swarmMult() {
+  if (swarmAt === G.time) return swarmVal;
+  const c = CONFIG.player, zn = zombiesNear(P.x, P.y, c.radius + 34);
+  let n = 0;
+  for (let k = 0; k < zn.length; k++) { const z = zn[k]; if (!z.dormant && z.type !== ZT_MUTANT && Math.hypot(z.x - P.x, z.y - P.y) < z.r + c.radius + 12) n++; }
+  swarmAt = G.time; swarmVal = 1 + Math.min(c.swarmMax, c.swarmPer * Math.max(0, n - 1));
+  G.swarm = swarmVal;
+  return swarmVal;
+}
 function zombieTouch(z, cfg, charging) {
   const m = G.map, pr = CONFIG.player.radius;
   const dx = P.x - z.x, dy = P.y - z.y, dist = Math.hypot(dx, dy), minD = z.r + pr;
@@ -2588,7 +2617,7 @@ function zombieTouch(z, cfg, charging) {
     collideCircle(m, P, pr); unstick(m, P);
   }
   if (dist >= minD + 5) return;
-  const dm = G.dmgMul * (z.elite ? CONFIG.elite.damage : 1);
+  let dm = G.dmgMul * (z.elite ? CONFIG.elite.damage : 1);
   if (charging && !z.hitPlayer) {
     z.hitPlayer = true;
     if (hurtPlayer(cfg.chargeDamage * dm, z.x - z.cdx * 30, z.y - z.cdy * 30, cfg.knockback, 'mutant charge')) {
@@ -2597,6 +2626,7 @@ function zombieTouch(z, cfg, charging) {
     if (!Net.guest) { z.st = 0; z.cd = cfg.chargeCd; }
   } else if (cfg.damage > 0 && z.atkCd <= 0 && z.wakeT <= 0 && (z.type !== ZT_MUTANT || z.st === 0)) {
     z.atkCd = cfg.attackCd; z.lunge = 1;
+    if (z.type !== ZT_MUTANT) dm *= swarmMult();        // the pack bites harder than the stray
     if (hurtPlayer(cfg.damage * dm, z.x, z.y, z.type === ZT_MUTANT ? 320 : 90, ZNAMES[z.type]) && z.type === ZT_MUTANT) {
       G.hitStop = Math.max(G.hitStop, CONFIG.fx.hitStop); addShake(CONFIG.shake.mutantHit * 0.7);
     }
@@ -2632,7 +2662,7 @@ function updateZombies(dt) {
     if (z.burnT > 0) {                                   // on fire
       z.burnT -= dt; z.burnAcc += z.burnDps * dt;
       if (z.burnAcc >= 3) {
-        hitHp(z, z.burnAcc); z.burnAcc = 0; z.flash = 0.05;
+        SRC = z.burnSrc || 'gun'; hitHp(z, z.burnAcc); SRC = 'gun'; z.burnAcc = 0; z.flash = 0.05;
         if (rand() < 0.6) burst(z.x + rrange(-5, 5), z.y - 4, 1, rand() < 0.5 ? 5 : 2, 10, 50, 0.25, 0.5, 3.2, true);
         if (z.hp <= 0) { killZombie(z, 0, -1); continue; }
       }
@@ -2854,7 +2884,7 @@ function updateReplicas(dt, settle) {
     if (z.burnT > 0 && !settle) {                        // set on fire by you: you count the burn and tell the host
       z.burnT -= dt; z.burnAcc += z.burnDps * dt;
       if (z.burnAcc >= 3) {
-        const d = z.burnAcc; z.burnAcc = 0; hitHp(z, d); z.flash = 0.05; Net.claim(z, d, 0, 0, 16);
+        const d = z.burnAcc; z.burnAcc = 0; SRC = z.burnSrc || 'gun'; hitHp(z, d); SRC = 'gun'; z.flash = 0.05; Net.claim(z, d, 0, 0, 16);
         if (rand() < 0.6) burst(z.x + rrange(-5, 5), z.y - 4, 1, rand() < 0.5 ? 5 : 2, 10, 50, 0.25, 0.5, 3.2, true);
         if (z.hp <= 0) { zeroHp(z, 0, -1); if (z.dead) continue; }
       }
@@ -2948,9 +2978,9 @@ function updateAcid(dt) {
       if (a.tick <= 0) {
         a.tick = 0.25;
         const zn = zombiesNear(a.x, a.y, a.r);
-        GHOST = !!a.ghost;
+        GHOST = !!a.ghost; SRC = 'flamer';
         for (let k = 0; k < zn.length; k++) { const z = zn[k]; if (Math.hypot(z.x - a.x, z.y - a.y) < a.r + z.r) { igniteZombie(z, a.dmg, 1.2); } }
-        GHOST = false;
+        GHOST = false; SRC = 'gun';
       }
       if (rand() < dt * 10) burst(a.x + rrange(-a.r, a.r) * 0.7, a.y + rrange(-a.r, a.r) * 0.7, 1, rand() < 0.5 ? 5 : 2, 10, 50, 0.3, 0.6, 4, true);
       continue;
@@ -3029,7 +3059,7 @@ function updateBarrels(dt) {
     if (d.t > 0) continue;
     G.delayed.splice(i, 1);
     if (d.kind === 1) bloaterBlast(d.x, d.y);
-    else { GHOST = !!d.ghost; blastAt(d.x, d.y, d.r, d.dmg, d.vs, 120, true, d.raw, d.burn); GHOST = false; }
+    else { GHOST = !!d.ghost; SRC = d.src || 'gun'; blastAt(d.x, d.y, d.r, d.dmg, d.vs, 120, true, d.raw, d.burn); GHOST = false; SRC = 'gun'; }
   }
 }
 
@@ -3067,6 +3097,7 @@ function updateBullets(dt) {
         } else b.homing = 0;
       }
     }
+    SRC = b.src || 'gun';
     if (!dead) {
       const dist = b.speed * dt, steps = Math.max(1, Math.ceil(dist / 10));
       const sx = b.dx * dist / steps, sy = b.dy * dist / steps;
@@ -3108,12 +3139,12 @@ function updateBullets(dt) {
     }
     if (boom) {
       blastAt(b.x, b.y, b.blast, b.damage, b.vsHeavy, b.knock, false);
-      if (b.cluster > 0) G.delayed.push({ kind: 0, t: 0.4, x: b.x, y: b.y, r: b.blast * 0.9, dmg: b.damage * 0.6, vs: b.vsHeavy, ghost: GHOST });
+      if (b.cluster > 0) G.delayed.push({ kind: 0, t: 0.4, x: b.x, y: b.y, r: b.blast * 0.9, dmg: b.damage * 0.6, vs: b.vsHeavy, ghost: GHOST, src: b.src });
       for (let q = 0; q < b.bomblets; q++) {       // carpet bomb
         const a = rand() * TAU, d = b.blast * rrange(0.7, 1.3);
         let bx = b.x + Math.cos(a) * d, by = b.y + Math.sin(a) * d;
         if (solidPx(m, bx, by)) { bx = b.x; by = b.y; }
-        G.delayed.push({ kind: 0, t: 0.18 + q * 0.12, x: bx, y: by, r: b.blast * 0.62, dmg: b.damage * 0.5, vs: b.vsHeavy, ghost: GHOST });
+        G.delayed.push({ kind: 0, t: 0.18 + q * 0.12, x: bx, y: by, r: b.blast * 0.62, dmg: b.damage * 0.5, vs: b.vsHeavy, ghost: GHOST, src: b.src });
       }
       if (b.napalm > 0 && !solidPx(m, b.x, b.y)) spawnFire(b.x, b.y, b.blast * 0.8, 4, b.damage * 0.4);
     }
@@ -3539,7 +3570,7 @@ function zombiesNear(x, y, r) {
 function igniteZombie(z, dps, time) {
   if (z.dead || dps <= 0) return;
   if (GHOST) { z.fxBurn = Math.max(z.fxBurn, Math.min(time, 1.5)); return; }      // your partner's fire: it only looks like it burns here
-  if (dps > z.burnDps || z.burnT <= 0) z.burnDps = dps;
+  if (dps > z.burnDps || z.burnT <= 0) { z.burnDps = dps; z.burnSrc = SRC; }
   if (time > z.burnT) z.burnT = time;
 }
 function critRoll(extra) {
@@ -3573,7 +3604,7 @@ function fireWeapon(isBurst) {
   for (let i = 0; i < gs.pellets; i++) {
     if (GHOST && bullets.count > CONFIG.caps.bullets * 0.55) break;      // your partner's tracers never crowd out your own bullets
     const b = bullets.spawn(); if (!b) break;
-    resetBullet(b);
+    resetBullet(b); b.src = 'gun';
     const a = P.aim + (rand() - 0.5) * 2 * gs.spread;
     b.x = b.px = ox; b.y = b.py = oy; b.dx = Math.cos(a); b.dy = Math.sin(a);
     b.speed = gs.speed * (multi ? rrange(0.82, 1.1) : 1);
@@ -3675,7 +3706,7 @@ function updateDrones(dt) {
   }
   if (!best || (GHOST && bullets.count > CONFIG.caps.bullets * 0.55)) return;
   const b = bullets.spawn(); if (!b) return;
-  resetBullet(b);
+  resetBullet(b); b.src = 'drone';
   const sp = 1100, lead = Math.min(0.4, bd / sp), a = Math.atan2(best.y + best.vy * lead - dp.y, best.x + best.vx * lead - dp.x);
   b.x = b.px = dp.x; b.y = b.py = dp.y; b.dx = Math.cos(a); b.dy = Math.sin(a); b.speed = sp; b.life = gs.range / sp * 1.3;
   b.crit = critRoll(0); b.damage = gs.damage * (b.crit ? CONFIG.critMul : 1);
@@ -3692,7 +3723,7 @@ function updateLauncher(dt) {
   if (!t) { P.gcd.launcher = 0.2; return; }
   const b = GHOST && bullets.count > CONFIG.caps.bullets * 0.55 ? null : bullets.spawn(); if (!b) { P.gcd.launcher = 0.2; return; }
   P.gcd.launcher = gs.cd;
-  resetBullet(b);
+  resetBullet(b); b.src = 'launcher';
   const sp = 720, d = Math.hypot(t.x - P.x, t.y - P.y), lead = Math.min(0.5, d / sp), a = Math.atan2(t.y + t.vy * lead - P.y, t.x + t.vx * lead - P.x);
   b.x = b.px = P.x + Math.cos(a) * 8; b.y = b.py = P.y + Math.sin(a) * 8; b.dx = Math.cos(a); b.dy = Math.sin(a); b.speed = sp; b.life = Math.max(0.12, d / sp);
   b.damage = gs.damage * (critRoll(0) ? CONFIG.critMul : 1); b.knock = 220; b.kind = 4; b.blast = gs.blast; b.cluster = gs.cluster; b.bomblets = gs.bomblets; b.vsHeavy = gs.vsHeavy;
@@ -3819,13 +3850,14 @@ function updateMines(dt) {
       for (let k = 0; k < zn.length; k++) { const z = zn[k]; if (!z.dormant && Math.hypot(z.x - mn.x, z.y - mn.y) < 22 + z.r) { boom = true; break; } }
     }
     if (!boom) continue;
-    GHOST = mn.ghost;
+    GHOST = mn.ghost; SRC = 'mines';
     blastAt(mn.x, mn.y, mn.blast, mn.dmg, mn.vs, 200, false);
+    SRC = 'gun';
     for (let q = 0; q < mn.bomblets; q++) {
       const a = rand() * TAU, d = mn.blast * rrange(0.6, 1.2);
       let bx = mn.x + Math.cos(a) * d, by = mn.y + Math.sin(a) * d;
       if (solidPx(G.map, bx, by)) { bx = mn.x; by = mn.y; }
-      G.delayed.push({ kind: 0, t: 0.15 + q * 0.1, x: bx, y: by, r: mn.blast * 0.62, dmg: mn.dmg * 0.5, vs: mn.vs, ghost: GHOST });
+      G.delayed.push({ kind: 0, t: 0.15 + q * 0.1, x: bx, y: by, r: mn.blast * 0.62, dmg: mn.dmg * 0.5, vs: mn.vs, ghost: GHOST, src: 'mines' });
     }
     GHOST = false;
     mines.kill(i);
@@ -3833,12 +3865,13 @@ function updateMines(dt) {
 }
 function updateGadgets(dt) {
   const gd = P.gadgets;
-  if (gd.drone) updateDrones(dt);
-  if (gd.launcher) updateLauncher(dt);
-  if (gd.tesla) updateTesla(dt);
-  if (gd.flamer) updateFlamer(dt); else P.flameOn = false;
-  if (gd.saws) updateSaws();
-  if (gd.mines) updateMineLayer(dt);
+  if (gd.drone) { SRC = 'drone'; updateDrones(dt); }
+  if (gd.launcher) { SRC = 'launcher'; updateLauncher(dt); }
+  if (gd.tesla) { SRC = 'tesla'; updateTesla(dt); }
+  if (gd.flamer) { SRC = 'flamer'; updateFlamer(dt); } else P.flameOn = false;
+  if (gd.saws) { SRC = 'saws'; updateSaws(); }
+  if (gd.mines) { SRC = 'mines'; updateMineLayer(dt); }
+  SRC = 'gun';
 }
 
 function updatePlayer(dt) {
@@ -3878,7 +3911,9 @@ function updatePlayer(dt) {
   if (P.flashT > 0) P.flashT -= dt;
   const mh = maxHp(), rg = statVal('regen');
   if (P.hp > mh) P.hp = mh;
-  if (rg > 0 && P.hp < mh) P.hp = Math.min(mh, P.hp + mh * rg * dt);      // regen: a share of max health per second
+  if (P.regenT > 0) P.regenT -= dt;
+  else if (rg > 0 && P.hp < mh) heal(mh * rg * dt);                       // regen: a share of max health per second, once you have not been hit for a moment
+  P.vampT = Math.min(CONFIG.perks.vampireCap, (P.vampT || 0) + CONFIG.perks.vampireCap * dt);      // what Vampire may still heal this second
   if (P.shieldCd > 0) P.shieldCd -= dt;
   if (P.frenzy > 0) P.frenzy = Math.max(0, P.frenzy - CONFIG.perks.frenzyDecay * dt);
   // the gun, then everything else: it all fires on its own
@@ -4143,6 +4178,7 @@ function applyCard(c) {
   const after = maxHp();
   if (after > before && P.alive) heal(after - before);      // more max health also heals the difference
   if (P.hp > after) P.hp = after;
+  if (c.kind === 'ascD') Rep.card({ name: 'POWER ' + P.ascD }); else if (c.kind === 'ascH') Rep.card({ name: 'VITALITY ' + P.ascH }); else if (c.kind !== 'gold') Rep.card(c);
   evoHints();
 }
 // The build, for the end screen and the pause panel.
@@ -4414,7 +4450,7 @@ function resetPlayer() {
   P.medkits = c.medkitStart; P.fireCd = 0; P.burstLeft = 0; P.burstT = 0;
   P.kills = 0; P.level = 1; P.xp = 0; P.recoil = 0; P.walkT = 0; P.alive = true;
   P.secondWindUsed = false; P.reviveUsed = false; P.aim = 0; P.redraws = CONFIG.redraws + metaLv('redraw') + opVal('redraws'); P.hasMoved = false; P.flashT = 0;
-  P.frenzy = 0; P.shieldCd = 0; P.droneCd = 0; P.droneIdx = 0; P.flameLightT = 0; P.flameAim = 0; P.flameOn = false;
+  P.regenT = 0; P.vampT = 0; P.frenzy = 0; P.shieldCd = 0; P.droneCd = 0; P.droneIdx = 0; P.flameLightT = 0; P.flameAim = 0; P.flameOn = false;
   P.gcd.launcher = 0.6; P.gcd.tesla = 0.4; P.gcd.flamer = 0; P.gcd.mines = 1;
   Aim.target = null; Aim.barrel = null; Aim.locked = false;
 }
@@ -4442,7 +4478,7 @@ function startRun() {
   G.diffIdx = coop ? Math.max(0, Net.cfg.diff | 0) : clamp(st.difficulty | 0, 0, maxDifficulty()); G.diff = diffAt(G.diffIdx);
   CONFIG.tune.runMinutes = coop ? Net.cfg.runMin : runMinSetting();
   G.pace = 900 / runLen();
-  G.hpMul = G.diff.hp; G.speedMul = 1; G.dmgMul = G.diff.damage; G.xpScale = G.pace;
+  G.hpMul = G.diff.hp; G.bossMul = G.diff.hp; G.speedMul = 1; G.dmgMul = G.diff.damage; G.xpScale = G.pace;
   resetPlayer();
   G.burst = 0; G.burstT = 0; G.burstAng = -1; G.hordeT = CONFIG.spawn.hordeEvery; G.hordeN = 0; G.lullT = 0; G.flankT = 0;
   G.t = 0; G.elapsed = 0; G.scaleT = 0; G.timer = runLen();
@@ -4457,6 +4493,7 @@ function startRun() {
   if (coop) Net.resetPeer(); else PEER.active = false;
   spawnCourtCrowd();
   G.introT = CONFIG.timers.intro;
+  Rep.start();
   setState('INTRO');
 }
 function beginPlay() {
@@ -4489,6 +4526,7 @@ function endRun(kind) {
   res.gold = bankRun(extracted); res.lostOT = G.lostOT || 0;
   res.done = G.doneNow;
   res.coop = Net.run || !!G.lostLink; res.lost = G.lostLink | 0;
+  Rep.finish(res); G.endTab = ''; G.statsT = 0;
   if (Net.run) { Net.flushOut(); Net.endRunFlags(); PEER.active = false; }       // the session stays open: back to the lobby from the end screen
   G.timeScale = 1; G.hitStop = 0; G.slowmoT = 0; G.pendingLevels = 0; G.freeze = false;
   Input.mouse.down = false;
@@ -4542,20 +4580,27 @@ function pickType(elapsed) {
 // Overtime keeps health compounding and adds speed. XP per kill rises with health so level-ups keep their rhythm.
 function applyScale() {
   const sc = CONFIG.scale, t = CONFIG.tune, d = G.diff, min = G.scaleT / 60;
-  let hp = 1 + sc.hpPerMin * min + sc.hpQuad * min * min;
+  // Zombie health follows a gentle curve for the first third of the Operation, while you put a build together. From then on it
+  // compounds, the way your build does. Bosses and mutants stay on the gentle curve: their fights were already the right length.
+  const late = Math.max(0, min - sc.growFrom);
+  let boss = 1 + sc.hpPerMin * min + sc.hpQuad * min * min, hp = boss * Math.pow(sc.hpGrow, late);
   let dmg = Math.min(sc.dmgCap, 1 + sc.dmgPerMin * min);
+  // Difficulty fades in: a hard run starts at part strength and is at full strength after `rampMin` (of 15) minutes.
+  const ramp = sc.rampStart + (1 - sc.rampStart) * Math.min(1, min / sc.rampMin), dh = d.hp * (PEER.active ? CONFIG.coop.hp : 1);
+  if (PEER.active) hp *= Math.pow(CONFIG.coop.grow, late);     // two builds compound faster than one: so does their horde
   let spd = Math.min(sc.speedMax, 1 + sc.speedPerMin * min);
   // XP follows the normal curve only. A shortened Operation speeds XP up to fit; Overtime runs at normal speed again.
-  G.xpScale = Math.pow(hp, sc.xpPow) * (G.overtime ? 1 : G.pace);
+  G.xpScale = Math.pow(boss, sc.xpPow) * (G.overtime ? 1 : G.pace);       // XP per kill follows the gentle curve: tougher zombies do not hand out levels faster
   if (G.overtime) {
     const om = G.overtimeT / 60, e = om + sc.overtimeAccel * om * om;       // it accelerates: nobody outlasts it forever
-    hp *= Math.pow(sc.overtimeHp, e);
+    hp *= Math.pow(sc.overtimeHp, e); boss *= Math.pow(sc.overtimeHp, e);
     spd = Math.min(sc.overtimeSpeedMax, spd + sc.overtimeSpeed * om);
     dmg *= Math.pow(sc.overtimeDmg, e);
   }
-  G.hpMul = hp * d.hp * t.enemyHealth * (PEER.active ? CONFIG.coop.hp : 1);
+  G.hpMul = hp * Math.pow(dh, ramp) * t.enemyHealth;
+  G.bossMul = boss * Math.pow(dh, ramp) * t.enemyHealth;
   G.speedMul = spd + (d.speed || 0);
-  G.dmgMul = dmg * d.damage * t.enemyDamage;
+  G.dmgMul = dmg * Math.pow(d.damage, ramp) * t.enemyDamage;
 }
 const SIDE_NAMES = ['EAST', 'SOUTH', 'WEST', 'NORTH'];
 function callHorde(n, label) {
@@ -4671,7 +4716,7 @@ function spawnCrate() {
 function stageCity(dt) {
   const sp = CONFIG.spawn, b = CONFIG.boss, len = runLen();
   G.pace = 900 / len;
-  G.scaleT += dt * G.pace;
+  G.scaleT += dt * (G.overtime ? 1 : G.pace);      // Overtime runs on the real clock, whatever the length of the Operation was
   if (G.overtime) G.overtimeT += dt;
   G.timer = Math.max(0, len - G.elapsed);
   applyScale();
@@ -4709,7 +4754,7 @@ function stageGuest(dt) {
   const len = runLen();
   G.pace = 900 / len;
   if (G.overtime) G.overtimeT += dt;
-  G.scaleT += dt * G.pace;
+  G.scaleT += dt * (G.overtime ? 1 : G.pace);
   G.timer = Math.max(0, len - G.elapsed);
   applyScale();
   G.chalT -= dt;
@@ -4810,7 +4855,7 @@ function updatePlay(dt) {
       addRing(P.x, P.y, 12, 130, 0.4, 'rgba(159,212,255,', 4);
     }
   }
-  if (sim > 0) simulate(sim);
+  if (sim > 0) { simulate(sim); Rep.tick(sim); }
   if (Game.isPlaying()) updateCamera(dt);
 }
 // CO-OP: a card screen or the pause menu on either phone holds the world for both (see Net.calcHold). Nothing runs behind them.
@@ -4876,7 +4921,7 @@ const RELAY_SERVERS = [
   { url: 'wss://public.cloud.shiftr.io', user: 'public', pass: 'public' },
   { url: 'wss://test.mosquitto.org:8081/mqtt' }
 ];
-const RELAY_ROOT = 'lastlift-v73/';
+const RELAY_ROOT = 'lastlift-v8/';
 function mqttStr(s) { const b = new TextEncoder().encode(s); const o = new Uint8Array(2 + b.length); o[0] = b.length >> 8; o[1] = b.length & 255; o.set(b, 2); return o; }
 function mqttPacket(head, parts) {
   let n = 0; for (let i = 0; i < parts.length; i++) n += parts[i].length;
@@ -5012,7 +5057,7 @@ function relayUnpack(u8, cb) {
 //   CALL BACK. A dead line does not end the run: both phones hold, the guest dials the room again, the host re-sends
 //          the world, play goes on.
 // =====================================================================
-const NET_VERSION = 'v7.3';
+const NET_VERSION = 'v8.0';
 const ROOM_PREFIX = 'lastlift-co-';
 const ROOM_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const ROOM_KEY = 'lastlift.room.v1';
@@ -5282,7 +5327,7 @@ const Net = {
     if (j.resume && this.run) { this.onClose(false); return; }
     let msg;
     if (j.relNo) { this.fail(j.relNo); return; }
-    if (j.sawAnswer > 0) msg = 'Found room ' + code + ', but no direct path opened, and the backup route through a server ' + (this.relayOk ? 'got no answer from your partner (E4). Both of you reload the page (both need v7.3), then try again.' : 'could not be reached (E5). Check your internet, then try again.');
+    if (j.sawAnswer > 0) msg = 'Found room ' + code + ', but no direct path opened, and the backup route through a server ' + (this.relayOk ? 'got no answer from your partner (E4). Both of you reload the page (both need v8), then try again.' : 'could not be reached (E5). Check your internet, then try again.');
     else if (j.noRoom > 0) msg = 'No room with the code ' + code + ' (E1). Check the letters. Your partner must keep the game open on the room screen.';
     else if (j.noAnswer > 0) msg = 'Room ' + code + ' did not answer (E2). Your partner must have the game open on the room screen. Ask them to look at it, then try again.';
     else msg = 'Could not reach the free matchmaker (E0). Check your internet, or try again in a minute.' + this.webHint();
@@ -5698,6 +5743,7 @@ const Net = {
       case 'full': this.fail('That room already has two players.'); break;
       case 'busy': this.fail('Your partner is in the middle of a run that you are no longer part of (a reloaded page cannot return to a run). Join again when they are back in the room.'); break;
       case 'aw': PEER.away = !!e[1]; break;
+      case 'rp': Rep.onPeer(e); break;
       case 'fl': if (this.run && vNew(e[1], this.peerFv)) { this.peerFv = e[1] & 255; this.setPeerFlags(e[2], e[3], e[4], e[5], e[6]); } break;
       case 'fk': if (this.link) { this.link.safeOnly = true; this.stats.safeOnly = 1; } break;      // the partner says my fast lane is not reaching them: positions go on the safe lane
       case 'hh': if (this.run && this.guest && vNew(e[1], this.peerHfv)) { this.peerHfv = e[1] & 255; this.hostHold = !!e[2]; this.hostWhy = e[2] | 0; } break;
@@ -6183,7 +6229,7 @@ const Net = {
     // picking your partner up: stand on them
     if (live && !this.hold && P.alive && PEER.active && !PEER.alive && Math.hypot(P.x - PEER.x, P.y - PEER.y) < c.reviveRadius) {
       G.reviveT += dt;
-      if (G.reviveT >= c.reviveTime) { G.reviveT = 0; this.ev(['rv']); PEER.alive = true; this.graceT = this.clock + 1.2; addToast('YOU PICKED YOUR PARTNER UP', '#7dffb0'); Sfx.play('revive'); }
+      if (G.reviveT >= c.reviveTime) { G.reviveT = 0; G.revives++; this.ev(['rv']); PEER.alive = true; this.graceT = this.clock + 1.2; addToast('YOU PICKED YOUR PARTNER UP', '#7dffb0'); Sfx.play('revive'); }
     } else if (G.reviveT > 0 && !this.hold) G.reviveT = Math.max(0, G.reviveT - dt * 2);
     if (this.hosting) {
       if (live && PEER.active) this.teamXp();
@@ -6221,6 +6267,196 @@ const RUN_LENGTHS = [5, 10, 15];
 // Is counter a (0..255, wraps) the same as or newer than b? b < 0: nothing seen yet.
 function vNew(a, b) { return b < 0 || ((a - b) & 255) < 128; }
 function runMinSetting() { const v = Save.data.settings.runMin | 0; return v >= 1 && v <= 30 ? v : 15; }
+// =====================================================================
+// SECTION 8c: THE RUN REPORT. A flight recorder for balance.
+// Every run (alone or co-op) writes down, every 30 seconds: level, health, how many zombies were alive, how fast you
+// killed, how much you were hit, whether you moved at all, and how strong the zombies were at that moment. Plus every
+// card in the order you took it, what hurt you, and how the run ended. On the end screen you say how it felt
+// (TOO EASY / ABOUT RIGHT / TOO HARD) and copy the report as text. Paste it to whoever balances the game.
+// Nothing is sent anywhere by itself: there is no server. The last few reports stay in this browser (SETTINGS).
+// =====================================================================
+const REPORT_KEY = 'lastlift.reports.v1', REPORT_KEEP = 8, REPORT_EVERY = 30, REPORT_ROWS = 90;
+const FEEL_TEXT = ['', 'TOO EASY', 'ABOUT RIGHT', 'TOO HARD'];
+const Rep = {
+  d: null,                  // the report being written (or the one just finished)
+  nextT: 0, lx: 0, ly: 0,
+  w: null,                  // what happened since the last row
+  seen: null,               // flags already noted (boss, overtime...)
+  pst: null,                // the partner's own numbers, as their phone reported them (same shape as mine())
+  peerLast: 0, copied: 0, copyMsg: '',
+  win() { return { lo: 1, z: 0, zn: 0, hits: 0, took: 0, move: 0, t: 0, held: 0 }; },
+  start() {
+    const st = Save.data.settings, up = Save.data.meta.up || {}, arm = [];
+    for (let i = 0; i < CONFIG.armory.length; i++) { const a = CONFIG.armory[i]; if (up[a.id]) arm.push(a.id + up[a.id]); }
+    const tuned = [];
+    for (const k in CONFIG.tune) if (k !== 'runMinutes' && CONFIG.tune[k] !== DEFAULTS.tune[k]) tuned.push(k + '=' + CONFIG.tune[k]);
+    this.d = {
+      v: NET_VERSION, when: new Date().toISOString().slice(0, 16).replace('T', ' '), coop: Net.run ? (Net.hosting ? 1 : 2) : 0,
+      diff: G.diff.name, runMin: CONFIG.tune.runMinutes, op: opCfg().name, gun: CONFIG.guns[P.gun].name, arm: arm.join(' '), tuned: tuned.join(' '),
+      pop: Net.run ? PEER.name : '', pgun: Net.run && CONFIG.guns[PEER.gun] ? CONFIG.guns[PEER.gun].name : '',
+      rows: [], cards: [], ev: [], hurt: {}, end: null, feel: 0, fin: '', pfin: '', ping: 0, route: ''
+    };
+    this.nextT = REPORT_EVERY; this.lx = P.x; this.ly = P.y; this.w = this.win();
+    this.seen = { boss: false, dead: false, ot: false, mini: G.miniIdx | 0, alive: true, palive: true, kills: 0, dealt: 0 };
+    this.pst = null; this.peerLast = 0; this.copied = 0; this.copyMsg = '';
+    G.src = {}; G.dmgDone = 0; G.healed = 0; G.tookRaw = 0; G.took = 0; G.revives = 0;
+    void st;
+  },
+  // My numbers for the stats screen: damage by weapon, what I was hit for (before and after armor), healing, downs, pick-ups.
+  mine() {
+    const src = {};
+    for (const k in G.src) src[k] = Math.round(G.src[k]);
+    return { src: src, dealt: Math.round(G.dmgDone), took: Math.round(G.took), raw: Math.round(G.tookRaw), healed: Math.round(G.healed), downs: (this.d && this.d.downs) || 0, revs: G.revives | 0,
+      xp: Math.round(ME.xpCum || 0), gold: Math.floor(G.gold), mhp: maxHp(), gun: P.gun, op: P.op };
+  },
+  clean(o) {
+    if (!o || typeof o !== 'object') return null;
+    const n = function (v) { v = +v; return isFinite(v) && v >= 0 ? v : 0; }, src = {};
+    if (o.src && typeof o.src === 'object') for (const k in o.src) if (k === 'gun' || k === 'chain' || CONFIG.gadgets[k]) src[k] = n(o.src[k]);
+    return { src: src, dealt: n(o.dealt), took: n(o.took), raw: n(o.raw), healed: n(o.healed), downs: n(o.downs), revs: n(o.revs), xp: n(o.xp), gold: n(o.gold), mhp: n(o.mhp),
+      gun: CONFIG.guns[o.gun] ? o.gun : 'pistol', op: CONFIG.operators[o.op] ? o.op : 'scout' };
+  },
+  live() { return !!(this.d && !this.d.end); },
+  note(text) { if (this.live() && this.d.ev.length < 60) this.d.ev.push([Math.floor(G.t), text]); },
+  hurt(who, dmg) {
+    if (!this.live()) return;
+    const h = this.d.hurt; h[who] = (h[who] || 0) + dmg;
+    this.w.hits++; this.w.took += dmg;
+  },
+  card(c) {
+    if (!this.live() || this.d.cards.length > 120) return;
+    let lab = c.name || c.id || '?';
+    if (c.kind === 'gun') lab = CONFIG.guns[P.gun].name + ' ' + (P.guns[P.gun] || 1);
+    else if (c.kind === 'gadget') lab = c.name + ' ' + (P.gadgets[c.id] || 1);
+    else if (c.kind === 'stat') lab = c.name + ' ' + (P.stats[c.id] || 1);
+    else if (c.kind === 'augment') lab = 'AUG ' + c.name;
+    else if (c.kind === 'evolve') lab = 'EVOLVE ' + c.name;
+    this.d.cards.push([Math.floor(G.t), lab]);
+  },
+  // The partner's phone reports its numbers every 30 s and once more when the run ends (that one can arrive after my own end screen is up).
+  onPeer(e) {
+    const s = this.clean(e[1]);
+    if (!s) return;
+    this.pst = s;
+    if (this.d && this.d.end && this.d.coop) { this.d.ps = s; this.save(); }
+  },
+  // Every frame the world moves.
+  tick(dt) {
+    if (!this.live()) return;
+    const w = this.w, s = this.seen, mh = maxHp();
+    w.t += dt;
+    const mv = Math.hypot(P.x - this.lx, P.y - this.ly);
+    if (mv < 80) w.move += mv;
+    this.lx = P.x; this.ly = P.y;
+    if (P.alive) w.lo = Math.min(w.lo, P.hp / mh);
+    w.z += zombies.count; w.zn++;
+    // things worth a line of their own
+    if (G.bossSpawned && !s.boss) { s.boss = true; this.note('BOSS ARRIVES'); }
+    if (G.bossDead && !s.dead) { s.dead = true; this.note('BOSS DEAD'); }
+    if (G.overtime && !s.ot) { s.ot = true; this.note('OVERTIME'); }
+    if ((G.miniIdx | 0) !== s.mini) { s.mini = G.miniIdx | 0; this.note('MINI BOSS WAVE ' + s.mini); }
+    if (P.alive !== s.alive) { s.alive = P.alive; this.note(P.alive ? 'I am back up' : 'I WENT DOWN (' + (G.lastHurtBy || '?') + ')'); if (!P.alive) this.d.downs = (this.d.downs || 0) + 1; }
+    if (PEER.active && PEER.alive !== s.palive) { s.palive = PEER.alive; this.note(PEER.alive ? 'partner back up' : 'PARTNER WENT DOWN'); }
+    if (G.t >= this.nextT) this.row();
+  },
+  row() {
+    const w = this.w, s = this.seen, d = this.d, T = Math.max(0.5, w.t);
+    this.nextT += REPORT_EVERY;
+    const pd = this.pst ? this.pst.dealt : 0;
+    if (d.rows.length < REPORT_ROWS) d.rows.push([
+      Math.floor(G.t), P.level, P.alive ? Math.round(P.hp / maxHp() * 100) : 0, Math.round(w.lo * 100), w.zn ? Math.round(w.z / w.zn) : 0,
+      P.kills - s.kills, Math.round((G.dmgDone - s.dealt) / T), Net.run ? Math.round((pd - this.peerLast) / T) : -1,
+      Math.round(w.took / T * 10) / 10, w.hits, Math.round(w.move / T), Math.round(G.hpMul * 10) / 10, Math.round(G.dmgMul * 10) / 10, maxHp()
+    ]);
+    s.kills = P.kills; s.dealt = G.dmgDone; this.peerLast = pd;
+    this.w = this.win();
+    if (Net.run && Net.link) Net.ev(['rp', this.mine()]);
+  },
+  buildLine(p) {
+    const parts = [], gd = [], stl = [], ev = function (id) { return p.evo && p.evo[id] ? '*' : ''; };
+    parts.push((CONFIG.guns[p.gun] ? CONFIG.guns[p.gun].name : p.gun) + ' ' + ((p.guns && p.guns[p.gun]) || 1) + ev(p.gun));
+    (p.gadgetOrder || []).forEach(function (id) { gd.push(CONFIG.gadgets[id].name + ' ' + p.gadgets[id] + ev(id)); });
+    (p.statOrder || Object.keys(p.stats || {})).forEach(function (id) { if (p.stats[id]) stl.push(CONFIG.stats[id].name + ' ' + p.stats[id]); });
+    const aug = Object.keys(p.perks || {}).map(function (id) { return CONFIG.augments[id] ? CONFIG.augments[id].name : id; });
+    return parts.concat([gd.join(', ') || 'no gadgets', stl.join(', ') || 'no stats', 'augments: ' + (aug.join(', ') || 'none'), 'ascensions power ' + (p.ascD || 0) + ' vitality ' + (p.ascH || 0)]).join(' | ');
+  },
+  finish(res) {
+    const d = this.d;
+    if (!d || d.end) return;
+    if (this.w.t > 5) this.row();
+    d.end = { kind: res.kind, t: Math.floor(res.time), won: !!res.won, ot: Math.floor(res.overtime || 0), level: res.level, kills: res.kills, gold: res.gold, by: res.kind === 'DEAD' ? (G.lastHurtBy || '') : '', lost: res.lost | 0, dealt: Math.round(G.dmgDone) };
+    d.fin = this.buildLine(P); d.me = this.mine();
+    if (d.coop) {
+      d.pfin = this.buildLine(PEER); d.ping = Math.round(Net.rtt * 1000); d.route = Net.kind || ''; d.ps = this.pst;
+      if (Net.link) { Net.flushOut(); Net.send(['rp', d.me]); }
+    }
+    this.save();
+  },
+  setFeel(v) { if (this.d && this.d.end) { this.d.feel = v; this.save(); } },
+  list() { try { const a = JSON.parse(window.localStorage.getItem(REPORT_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } },
+  save() {
+    try {
+      const a = this.list().filter(function (x) { return x && x.when !== Rep.d.when; });
+      a.push(this.d);
+      while (a.length > REPORT_KEEP) a.shift();
+      window.localStorage.setItem(REPORT_KEY, JSON.stringify(a));
+    } catch (e) { /* no storage: the report still copies from the end screen */ }
+  },
+  // The report as text. Short lines, fixed columns: it is read by a person (or pasted into a chat).
+  text(d) {
+    const L = [], e = d.end || {}, f = function (n, w) { let s = String(n); while (s.length < w) s = ' ' + s; return s; };
+    L.push('LAST LIFT REPORT ' + d.v + ' | ' + d.when + ' UTC | ' + (d.coop ? 'CO-OP ' + (d.coop === 1 ? 'host' : 'guest') : 'SOLO') + ' | ' + d.diff + ' | boss at ' + d.runMin + ' min | ' + d.op + ' + ' + d.gun +
+      (d.coop ? ' | partner ' + d.pop + ' + ' + d.pgun + ' | ping ' + d.ping + ' ms ' + d.route : ''));
+    L.push('END: ' + (e.kind || 'not finished') + ' at ' + fmtTime(e.t || 0) + (e.won ? ', boss killed, overtime ' + fmtTime(e.ot) : ', boss NOT killed') + (e.by ? ', killed by ' + e.by : '') + (e.lost ? ', line lost' : '') +
+      ' | level ' + e.level + ' | kills ' + e.kills + ' | gold ' + e.gold);
+    L.push('FEEL: ' + (FEEL_TEXT[d.feel] || 'not rated'));
+    const who = function (label, s) {
+      if (!s) { L.push(label + ': no numbers arrived'); return; }
+      const ks = Object.keys(s.src).sort(function (a, b) { return s.src[b] - s.src[a]; }), tot = Math.max(1, s.dealt);
+      L.push(label + ': damage ' + s.dealt + ' [' + ks.map(function (k) { return Rep.srcName(k, s.gun) + ' ' + Math.round(s.src[k] / tot * 100) + '%'; }).join(', ') + '] | hit for ' + s.raw + ', after armor ' + s.took +
+        ' | healed ' + s.healed + ' | max health ' + s.mhp + ' | downs ' + s.downs + ' | pick-ups given ' + s.revs + (d.coop ? ' | XP collected ' + s.xp : ''));
+    };
+    who('ME', d.me);
+    if (d.coop) who('PARTNER', d.ps);
+    if (d.arm) L.push('ARMORY: ' + d.arm);
+    if (d.tuned) L.push('TUNING DIALS: ' + d.tuned);
+    L.push('MY BUILD: ' + d.fin + '   (* = evolved)');
+    if (d.coop) L.push('PARTNER BUILD: ' + d.pfin);
+    L.push('CARDS: ' + d.cards.map(function (c) { return fmtTime(c[0]) + ' ' + c[1]; }).join(' / '));
+    if (d.ev.length) L.push('EVENTS: ' + d.ev.map(function (c) { return fmtTime(c[0]) + ' ' + c[1]; }).join(' / '));
+    let tot = 0; const hk = Object.keys(d.hurt);
+    hk.forEach(function (k) { tot += d.hurt[k]; });
+    hk.sort(function (a, b) { return d.hurt[b] - d.hurt[a]; });
+    L.push('HURT BY (' + Math.round(tot) + ' in all): ' + (hk.map(function (k) { return k + ' ' + Math.round(d.hurt[k] / Math.max(1, tot) * 100) + '%'; }).join(', ') || 'nothing'));
+    L.push('EVERY 30 s: time, level, health %, lowest health %, zombies alive, kills, my damage/s, partner damage/s, hit for/s, hits, moved px/s, zombie health x, zombie damage x, my max health');
+    L.push(' TIME  LV  HP  LOW ZOMB KILLS   DPS  PDPS TOOK HITS MOVE   ZHP ZDMG MAXHP');
+    d.rows.forEach(function (r) {
+      L.push(f(fmtTime(r[0]), 5) + f(r[1], 4) + f(r[2], 4) + f(r[3], 5) + f(r[4], 5) + f(r[5], 6) + f(r[6], 6) + f(r[7] < 0 ? '-' : r[7], 6) + f(r[8], 5) + f(r[9], 5) + f(r[10], 5) + f(r[11], 6) + f(r[12], 5) + f(r[13], 6));
+    });
+    return L.join('\n');
+  },
+  srcName(k, gun) { return k === 'gun' ? (CONFIG.guns[gun] ? CONFIG.guns[gun].name : 'GUN') : (k === 'chain' ? 'CHAIN REACTION' : (CONFIG.gadgets[k] ? CONFIG.gadgets[k].name : k.toUpperCase())); },
+  allText() { const a = this.list(); return a.length ? a.map(function (d) { return Rep.text(d); }).join('\n\n----------\n\n') : ''; },
+  // Copy text to the clipboard. Works from a tap; falls back to a hidden text box for older phones.
+  copy(text, okMsg) {
+    const self = this, done = function (ok) { self.copied = G.time; self.copyMsg = ok ? okMsg : 'COULD NOT COPY ON THIS PHONE'; };
+    if (!text) { done(false); this.copyMsg = 'NO REPORT YET'; return; }
+    const old = function () {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0';
+        document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        done(!!ok);
+      } catch (e) { done(false); }
+    };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done(true); }, old);
+      else old();
+    } catch (e) { old(); }
+  }
+};
 // =====================================================================
 // SECTION 9: UI — immediate-mode buttons, HUD, touch controls, toasts,
 // and the hidden tuning panel (DOM sliders)
@@ -6965,7 +7201,8 @@ function drawGuide(g, tx, top, bottom, s) {
       ['FULL BUILD', 'Then each level is POWER (damage x' + CONFIG.ascend + ') or VITALITY (health x' + CONFIG.ascend + '). Each costs 12% more XP.'],
       ['SAFETY', 'Armor: hit x 100 / (100 + armor). No single hit takes over 60% of your max health.'],
       ['RED CIRCLES', 'Get out before they fill: boss blasts, and from EXTREME up, elites that leap over walls at you.'],
-      ['AFTER', 'Gold buys the ARMORY. Harder pays more: HARD x1.5 gold, EXTREME x2, each THREAT +0.25. CHALLENGES unlock gear.']
+      ['THE PACK', 'Each extra zombie on you makes a bite ' + Math.round(CONFIG.player.swarmPer * 100) + '% harder. No hit takes more than ' + Math.round(CONFIG.player.maxHitShare * 100) + '% of your health. REGEN waits ' + CONFIG.player.regenDelay + 's after a hit.'],
+      ['AFTER', 'Gold buys the ARMORY. Harder pays more: HARD x1.5 gold, EXTREME x2, each THREAT +0.25. RUN STATS on the end screen shows who dealt what.']
     ], r = rows(L.length);
     for (let i = 0; i < L.length; i++) {
       txt(g, L[i][0], px, r.y(i), r.fs, F_TITLE, '#ffd24a', 'left');
@@ -7040,7 +7277,7 @@ function drawMenu(g) {
   goldBadge(g, rightX, 14 * s, s);
   const bw = 310 * s;
   if (G.menu === 'main') {
-    spaced(g, 'V7.3   SURVIVE. KILL THE BOSS. TAKE THE LIFT. ALONE OR WITH A PARTNER.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
+    spaced(g, 'V8   SURVIVE. KILL THE BOSS. TAKE THE LIFT. ALONE OR WITH A PARTNER.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
     const by0 = ty + size * 0.16 + 40 * s, gap = 6 * s, bh = Math.min(46 * s, (H - by0 - 38 * s) / 6 - gap);
     let open = 0;
     for (let i = 0; i < CONFIG.armory.length; i++) { const a = CONFIG.armory[i]; if (metaLv(a.id) < a.max && meta.gold >= armoryCost(a)) open++; }
@@ -7205,6 +7442,9 @@ function drawMenu(g) {
     const info = [Save.ok ? 'Progress saves on this device, in this browser.' : 'This browser is NOT saving progress here (a file opened from the phone cannot save). Play from the web link, or keep a save code.',
       'A save code is all your gold, upgrades and unlocks as text. Copy it to move to another phone or to keep a backup.',
       'The tuning panel has ' + TUNABLES.length + ' general dials: your damage, enemy health, enemy count, XP, gold and so on. You change them with + and - buttons. 1.00 is normal. Run length is picked on the PLAY screen.'];
+    const nrep = Rep.list().length, cp = Rep.copied && G.time - Rep.copied < 2.5;
+    UI.button(g, 'sRep', cp ? Rep.copyMsg : 'COPY RUN REPORTS', ix, backY - sh - 4 * s, Math.min(iw, 330 * s), sh, function () { Rep.copy(Rep.allText(), 'COPIED ' + nrep + ' REPORTS. PASTE THEM IN THE CHAT'); },
+      { right: cp ? '' : 'LAST ' + nrep, rightCol: '#7dffb0', size: sh * 0.46, disabled: !nrep });
     let ly = y0 + 16 * s;
     for (let i = 0; i < info.length; i++) {
       const wl = wrapText(g, info[i], iw);
@@ -7553,6 +7793,81 @@ function drawCards(g) {
   g.restore();
 }
 
+// ---- RUN STATS: who did what, after the run. Your numbers and (co-op) your partner's, side by side. ----
+function fmtBig(n) {
+  n = Math.round(+n || 0);
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+  if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 1 : 2) + 'M';
+  if (n >= 1e4) return (n / 1e3).toFixed(n >= 1e5 ? 0 : 1) + 'K';
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+const SRC_COL = { gun: '#ff9a3a', chain: '#c58bff' };
+function drawStats(g) {
+  const s = UI.s, d = Rep.d, k = clamp((G.time - (G.statsT || 0)) / 0.7, 0, 1), grow = 1 - Math.pow(1 - k, 3);
+  g.fillStyle = 'rgba(4,7,13,0.86)'; g.fillRect(0, 0, W, H);
+  if (!d || !d.end || !d.me) { txt(g, 'No numbers for this run.', W / 2, H / 2, 14 * s, F_UI, '#9fb3d1', 'center'); UI.button(g, 'stBack', 'BACK', W / 2 - 80 * s, H - 60 * s, 160 * s, 44 * s, function () { G.endTab = ''; }, { center: true }); return; }
+  const co = !!d.coop, me = d.me, pa = co ? d.ps : null, e = d.end;
+  const mx = 14 * s, top = 8 * s, bh = Math.min(40 * s, H * 0.11), by = H - bh - 8 * s;
+  spaced(g, 'RUN STATS', mx, top + 17 * s, 20 * s, F_TITLE, '#ffd24a', 2 * s, 'left');
+  fitTxt(g, d.diff + '   ' + (e.won ? 'BOSS KILLED' : 'BOSS NOT KILLED') + '   ' + fmtTime(e.t) + '   LEVEL ' + e.level + '   ' + e.kills + ' KILLS', W - mx, top + 16 * s, 12 * s, W - 190 * s, F_UI, '#b6c6de', 'right', '700');
+  let y0 = top + 26 * s;
+  // co-op: who did how much of the team's damage, as one split bar
+  if (co) {
+    const a = me.dealt, b = pa ? pa.dealt : 0, tot = Math.max(1, a + b), bw = W - mx * 2, hh = 16 * s, fa = a / tot;
+    g.fillStyle = 'rgba(255,255,255,0.06)'; rr(g, mx, y0, bw, hh, 4 * s); g.fill();
+    g.fillStyle = '#7dffb0'; rr(g, mx, y0, Math.max(2, bw * fa * grow), hh, 4 * s); g.fill();
+    if (pa) { g.fillStyle = '#7fd0ff'; rr(g, mx + bw - bw * (1 - fa) * grow, y0, Math.max(2, bw * (1 - fa) * grow), hh, 4 * s); g.fill(); }
+    txt(g, 'YOU ' + Math.round(fa * 100) + '% OF THE DAMAGE', mx + 8 * s, y0 + hh * 0.72, 10.5 * s, F_TITLE, '#06210f', 'left');
+    if (pa) txt(g, 'PARTNER ' + Math.round((1 - fa) * 100) + '%', mx + bw - 8 * s, y0 + hh * 0.72, 10.5 * s, F_TITLE, '#04202e', 'right');
+    y0 += hh + 6 * s;
+  }
+  const cols = co ? 2 : 1, cg = 10 * s, cw = (W - mx * 2 - cg * (cols - 1)) / cols, chh = by - y0 - 17 * s;
+  // the longest bar on screen is the biggest single weapon of either player, so the two columns compare honestly
+  let top1 = 1;
+  [me, pa].forEach(function (p) { if (p) for (const id in p.src) top1 = Math.max(top1, p.src[id]); });
+  const col = function (p, x, who, accent, wait) {
+    panel(g, x, y0, cw, chh);
+    const px = x + 10 * s, pw = cw - 20 * s;
+    if (!p) { fitTxt(g, who, px, y0 + 18 * s, 13 * s, pw, F_TITLE, accent, 'left'); fitTxt(g, wait, x + cw / 2, y0 + chh / 2, 12 * s, pw, F_UI, '#9fb3d1', 'center', '600'); return; }
+    const gun = CONFIG.guns[p.gun] ? CONFIG.guns[p.gun].name : '', op = CONFIG.operators[p.op] ? CONFIG.operators[p.op].name : '';
+    fitTxt(g, who + '   ' + op + '   ' + gun, px, y0 + 18 * s, 13 * s, pw, F_TITLE, accent, 'left');
+    // four numbers
+    const tiles = [['DAMAGE DEALT', fmtBig(p.dealt * grow), '#ffffff'], ['DAMAGE TAKEN', fmtBig(p.took * grow), '#ff9a9a'], ['HEALED', fmtBig(p.healed * grow), '#7dffb0'], co ? ['DOWNS / PICK-UPS', p.downs + ' / ' + p.revs, '#ffd76a'] : ['MAX HEALTH', String(p.mhp), '#ffd76a']];
+    const tw = pw / tiles.length, ty = y0 + 26 * s, th = Math.min(36 * s, chh * 0.2);
+    for (let i = 0; i < tiles.length; i++) {
+      txt(g, tiles[i][1], px + tw * i, ty + th * 0.55, Math.min(19 * s, th * 0.56, tw * 0.24), F_MONO, tiles[i][2], 'left', 'alphabetic', 'bold');
+      fitTxt(g, tiles[i][0], px + tw * i, ty + th * 0.92, 8.5 * s, tw - 6 * s, F_UI, '#8fa3c2', 'left', '700');
+    }
+    fitTxt(g, 'Armor stopped ' + fmtBig(Math.max(0, p.raw - p.took)) + ' of ' + fmtBig(p.raw) + (co ? '.   XP collected ' + fmtBig(p.xp) : '') + '.   Gold ' + fmtBig(p.gold), px, ty + th + 12 * s, 10 * s, pw, F_UI, '#9fb3d1', 'left', '600');
+    // damage by weapon
+    const ids = Object.keys(p.src).filter(function (id) { return p.src[id] > 0; }).sort(function (a, b) { return p.src[b] - p.src[a]; });
+    const ly = ty + th + 22 * s, room = y0 + chh - ly - 6 * s, rh = Math.min(20 * s, room / Math.max(1, ids.length)), nameW = Math.min(128 * s, pw * 0.36), valW = Math.min(92 * s, pw * 0.27), barW = pw - nameW - valW;
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i], v = p.src[id], yy = ly + rh * i, c = SRC_COL[id] || '#7fd0ff';
+      fitTxt(g, Rep.srcName(id, p.gun), px, yy + rh * 0.7, Math.min(11 * s, rh * 0.62), nameW - 6 * s, F_UI, i === 0 ? '#ffffff' : '#cfdcf0', 'left', '700');
+      g.fillStyle = 'rgba(255,255,255,0.06)'; rr(g, px + nameW, yy + rh * 0.2, barW, rh * 0.6, 3 * s); g.fill();
+      g.fillStyle = c; rr(g, px + nameW, yy + rh * 0.2, Math.max(2, barW * v / top1 * grow), rh * 0.6, 3 * s); g.fill();
+      txt(g, fmtBig(v) + '  ' + Math.round(v / Math.max(1, p.dealt) * 100) + '%', px + pw, yy + rh * 0.7, Math.min(10.5 * s, rh * 0.6), F_MONO, '#e8eef8', 'right', 'alphabetic', 'bold');
+    }
+    if (!ids.length) fitTxt(g, 'No damage dealt.', px, ly + 14 * s, 11 * s, pw, F_UI, '#8fa3c2', 'left');
+  };
+  col(me, mx, 'YOU', '#7dffb0', '');
+  if (co) col(pa, mx + cw + cg, 'PARTNER', '#7fd0ff', Net.link ? 'Waiting for your partner\'s numbers...' : 'Your partner\'s numbers did not arrive (the line was gone).');
+  // bottom row: how did it feel, copy the report, back
+  const gap = 8 * s, fw = Math.min(118 * s, (W - mx * 2 - gap * 5) / 5.6);
+  let bx = mx;
+  for (let i = 1; i <= 3; i++) {
+    const on = d.feel === i;
+    UI.button(g, 'stFeel' + i, FEEL_TEXT[i], bx, by, fw, bh, (function (v) { return function () { Rep.setFeel(d.feel === v ? 0 : v); }; })(i), { center: true, size: bh * 0.3, accent: on ? '#ffd24a' : undefined, nav: false });
+    if (on) { g.strokeStyle = '#ffd24a'; g.lineWidth = 2 * s; rr(g, bx + 1, by + 1, fw - 2, bh - 2, 5 * s); g.stroke(); }
+    bx += fw + gap;
+  }
+  const copied = Rep.copied && G.time - Rep.copied < 2.5, rw = W - mx - bx - fw - gap;
+  UI.button(g, 'stCopy', copied ? Rep.copyMsg : 'COPY THE RUN REPORT', bx, by, rw, bh, function () { Rep.copy(Rep.text(Rep.d), 'COPIED. PASTE IT IN THE CHAT'); }, { center: true, size: bh * 0.32, accent: '#7dffb0' });
+  UI.button(g, 'stBack', 'BACK', W - mx - fw, by, fw, bh, function () { G.endTab = ''; }, { center: true, size: bh * 0.36 });
+  fitTxt(g, d.feel ? 'Saved with the report: ' + FEEL_TEXT[d.feel] : 'How did the run feel? Tap one. It goes into the report.', mx, by - 3 * s, 9.5 * s, fw * 3 + gap * 2, F_UI, d.feel ? '#ffd24a' : '#8fa3c2', 'left', '700');
+}
+
 function drawEnd(g) {
   const s = UI.s, r = G.result, k = G.state, t = G.stateT;
   if (!r) return;
@@ -7571,6 +7886,7 @@ function drawEnd(g) {
     sub = 'OPERATION ' + r.day + ', ' + r.diff + ', ' + r.op + (r.lost === 2 ? '. THE HOST LEFT, AND THE ZOMBIES WENT WITH THEM. YOUR GOLD IS BANKED.' : (r.lost ? '. THE HOST PHONE STOPPED ANSWERING. YOUR GOLD IS BANKED.' : (r.won ? '. THE BOSS KILL STILL COUNTS.' : (G.lastHurtBy ? '. KILLED BY: ' + String(G.lastHurtBy).toUpperCase() : '.'))));
     col = r.won ? '#ffd76a' : '#ff6b6b';
   }
+  if (G.endTab === 'stats') { drawStats(g); return; }
   const a = clamp((t - 0.25) / 0.5, 0, 1);
   g.save(); g.globalAlpha = a;
   const tsz = Math.min(76 * s, W * (title.length > 12 ? 0.075 : 0.11)), ty = Math.max(tsz + 6 * s, H * 0.16);
@@ -7626,14 +7942,17 @@ function drawEnd(g) {
   }
   if (!r.saved) txt(g, 'Not saved in this browser. Use a save code (SETTINGS) or play from the web link.', W / 2, py + ph + 14 * s, 11.5 * s, F_UI, '#ffb07a', 'center');
   // buttons
-  const nb = 3, gap = 12 * s, bw = Math.min(210 * s, (W - 30 - gap * (nb - 1)) / nb), by = H - bh - 12 * s, bx = W / 2 - (bw * nb + gap * (nb - 1)) / 2;
+  const nb = 4, gap = 10 * s, bw = Math.min(190 * s, (W - 30 - gap * (nb - 1)) / nb), by = H - bh - 12 * s, bx = W / 2 - (bw * nb + gap * (nb - 1)) / 2;
+  const openStats = function () { G.endTab = 'stats'; G.statsT = G.time; };
   if (Net.mode && Net.link) {            // the co-op session is still open: go again from the lobby
-    UI.button(g, 'eLobby', 'BACK TO THE LOBBY', bx, by, bw * 1.5 + gap / 2, bh, function () { quitToMenu(); G.menu = 'coop'; Net.ev(['lob']); }, { center: true, size: bh * 0.42, accent: '#7dffb0' });
-    UI.button(g, 'eLeave', 'LEAVE CO-OP', bx + bw * 1.5 + gap * 1.5, by, bw * 1.5 + gap / 2, bh, function () { Net.leave(false); quitToMenu(); }, { center: true, size: bh * 0.42 });
+    UI.button(g, 'eLobby', 'BACK TO THE LOBBY', bx, by, bw * 1.5, bh, function () { quitToMenu(); G.menu = 'coop'; Net.ev(['lob']); }, { center: true, size: bh * 0.4, accent: '#7dffb0' });
+    UI.button(g, 'eStats', 'RUN STATS', bx + bw * 1.5 + gap, by, bw * 1.25, bh, openStats, { center: true, size: bh * 0.42, accent: '#ffd24a' });
+    UI.button(g, 'eLeave', 'LEAVE CO-OP', bx + bw * 2.75 + gap * 2, by, bw * 1.25 + gap, bh, function () { Net.leave(false); quitToMenu(); }, { center: true, size: bh * 0.4 });
   } else {
     UI.button(g, 'eAgain', 'PLAY AGAIN', bx, by, bw, bh, function () { startRun(); }, { center: true, size: bh * 0.42, accent: '#7dffb0' });
-    UI.button(g, 'eArmory', 'ARMORY', bx + bw + gap, by, bw, bh, function () { quitToMenu(); G.menu = 'armory'; }, { center: true, size: bh * 0.42 });
-    UI.button(g, 'eMenu', 'MENU', bx + (bw + gap) * 2, by, bw, bh, quitToMenu, { center: true, size: bh * 0.42 });
+    UI.button(g, 'eStats', 'RUN STATS', bx + bw + gap, by, bw, bh, openStats, { center: true, size: bh * 0.42, accent: '#ffd24a' });
+    UI.button(g, 'eArmory', 'ARMORY', bx + (bw + gap) * 2, by, bw, bh, function () { quitToMenu(); G.menu = 'armory'; }, { center: true, size: bh * 0.42 });
+    UI.button(g, 'eMenu', 'MENU', bx + (bw + gap) * 3, by, bw, bh, quitToMenu, { center: true, size: bh * 0.42 });
   }
   g.restore();
 }
@@ -8441,7 +8760,7 @@ function boot() {
 window.__LL = {
   CONFIG: CONFIG, DEFAULTS: DEFAULTS, TUNABLES: TUNABLES, G: G, P: P, PEER: PEER, Net: Net, NET_VERSION: NET_VERSION, Input: Input, UI: UI, Tune: Tune, Save: Save, Sfx: Sfx, Game: Game,
   weaponNums: weaponNums, statEffect: statEffect, pairMult: pairMult, runMinSetting: runMinSetting, zombieTouch: zombieTouch, updateGhost: updateGhost, revivePlayer: revivePlayer, JoinBox: JoinBox, shareInvite: shareInvite,
-  ME: ME, killPlayer: killPlayer, xpForLevelA: xpForLevelA, HOLD_TEXT: HOLD_TEXT, NET_ICE: NET_ICE, updateReplicas: updateReplicas, pauseGame: pauseGame, resumeGame: resumeGame,
+  ME: ME, Rep: Rep, heal: heal, swarmMult: swarmMult, gridBuild: gridBuild, sweepZombies: sweepZombies, fmtBig: fmtBig, killPlayer: killPlayer, xpForLevelA: xpForLevelA, HOLD_TEXT: HOLD_TEXT, NET_ICE: NET_ICE, updateReplicas: updateReplicas, pauseGame: pauseGame, resumeGame: resumeGame,
   pools: { zombies: zombies, bullets: bullets, particles: particles, casings: casings, decals: decals, corpses: corpses, texts: texts, pickups: pickups, spits: spits, acids: acids, arcs: arcs, orbs: orbs, mines: mines, novas: novas },
   update: update, render: render, frame: frame, startRun: startRun, quitToMenu: quitToMenu, setState: setState,
   buildCity: buildCity, mapConnected: mapConnected, computeFlow: computeFlow, solidAt: solidAt, solidPx: solidPx,
