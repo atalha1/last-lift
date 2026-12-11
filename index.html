@@ -129,6 +129,10 @@ const CONFIG = {
     aimLeadMax: 110,      // px cap on camera lead
     stickLead: 44,        // manual aim on touch / gamepad: camera leads this far toward the aim
     moveLead: 46,         // auto-aim: camera leads this far in the direction you walk (never toward the target, that jerks)
+    edgeSoft: 0.30,       // near the border of the map the camera keeps following, more and more slowly: at most this share of the
+    edgeSoftY: 0.42,      // screen (sideways / up and down) ever shows what is beyond the map. 0 = the old camera, which stopped dead
+                          // at the border. Up and down gets more: a phone held sideways is short, and the corner panels are tall
+    hudFade: 0.22,        // a corner panel you walk under fades to this, so you are never hidden behind your own health bar
     lightRadius: 340,     // soft light circle around the player
     coneLength: 640,      // flashlight cone toward the aim direction
     darkness: 0.78        // 0 = daylight, 1 = pitch black outside lights
@@ -198,19 +202,20 @@ const CONFIG = {
     health: { name: 'MAX HEALTH',   per: 0.20,  unit: '%', boosts: 'you', text: 'More health, and heals the difference' },
     armor:  { name: 'ARMOR',        per: 15,    unit: '',  boosts: 'you', text: 'Cuts every hit you take' },
     regen:  { name: 'REGEN',        per: 0.005, unit: '%', boosts: 'you', text: 'Of your max health back, every second (waits 1.5s after a hit)' },
-    speed:  { name: 'MOVE SPEED',   per: 0.06,  unit: '%', boosts: 'you', text: 'Walk and sprint faster' },
+    speed:  { name: 'MOVE SPEED',   per: 0.08,  unit: '%', boosts: 'you', text: 'Walk and sprint faster' },
     pickup: { name: 'PICKUP RANGE', per: 0.30,  unit: '%', boosts: 'you', text: 'XP and gold fly to you from further away' },
     xp:     { name: 'XP GAIN',      per: 0.08,  unit: '%', boosts: 'you', text: 'More XP from every orb' }
   },
   statOrder: ['damage', 'haste', 'crit', 'area', 'health', 'armor', 'regen', 'speed', 'pickup', 'xp'],
   // PAIR BONUS. MAX HEALTH, ARMOR, REGEN, MOVE SPEED and PICKUP RANGE do nothing for weapons in general, so they used to
   // lose to the damage stats. Each now also powers the one weapon it evolves: +this much damage per level taken in the run.
-  pairDamage: 0.15,
+  pairDamage: 0.08,       // v8.3: 0.15. A tank's three stats then gave three of its weapons +75% each, and it out-damaged damage builds
   statMax: 5,
   statSlots: 4,           // stats you can carry in one run (the Armory adds up to 2 more)
   gadgetSlots: 3,         // gadgets you can carry besides your gun (a challenge adds a 4th)
   critMul: 2,
-  ascend: 1.08,           // full build: POWER multiplies damage by this, VITALITY multiplies max health by this. They compound
+  ascend: 1.08,           // full build: POWER multiplies damage by this. It compounds
+  ascendHp: 1.12,         // ...and VITALITY multiplies max health by this (more than POWER: in the reports nobody took VITALITY at the same price)
   ascendCost: 1.12,       // ...and every ascension makes the next level cost this much more XP, so the climb slows down
   fullGold: 20, fullHeal: 0.30,
   cardGold: 10,           // an Access Card with nothing left to upgrade turns into gold
@@ -224,11 +229,11 @@ const CONFIG = {
                 pitch: 'Accurate, long range. A bit of everything',
                 levels: [{ text: 'Damage +25%', damage: 1.25 }, { text: 'Pierce +1 zombie', pierce: 1 }, { text: 'Fire rate +25%', fireRate: 1.25 }, { text: 'Double tap: 2 bullets per shot', burst: 1 }],
                 evoStat: 'crit', evo: { name: 'AKIMBO', text: 'Two pistols: fire rate +70%, crits hit x3', fireRate: 1.7, critMul: 3 } },
-    shotgun:  { name: 'AUTO SHOTGUN', kind: 0, damage: 12, fireRate: 2.0, spread: 0.25, bulletSpeed: 1000, pellets: 8, range: 350, knockback: 130, pierce: 0, vsHeavy: 1, blast: 0, shake: 2.6, gun: 20,
+    shotgun:  { name: 'AUTO SHOTGUN', kind: 0, damage: 14, fireRate: 2.0, spread: 0.25, bulletSpeed: 1000, pellets: 8, range: 350, knockback: 130, pierce: 0, vsHeavy: 1, blast: 0, shake: 2.6, gun: 20,
                 pitch: 'Close range crowd breaker. Big knockback',
                 levels: [{ text: '+2 pellets', pellets: 2 }, { text: 'Damage +30%', damage: 1.3 }, { text: 'Fire rate +30%', fireRate: 1.3 }, { text: 'Slugs: +3 pellets, pierce +1', pellets: 3, pierce: 1 }],
                 evoStat: 'armor', evo: { name: "DRAGON'S BREATH", text: 'Pellets set zombies on fire. Fire rate +40%', ignite: 0.8, fireRate: 1.4 } },
-    hmg:      { name: 'HEAVY MG', kind: 0, damage: 44, fireRate: 3.2, spread: 0.04, bulletSpeed: 1300, pellets: 1, range: 780, knockback: 240, pierce: 2, vsHeavy: 1.5, blast: 0, shake: 1.9, gun: 24,
+    hmg:      { name: 'HEAVY MG', kind: 0, damage: 48, fireRate: 3.2, spread: 0.04, bulletSpeed: 1300, pellets: 1, range: 780, knockback: 240, pierce: 2, vsHeavy: 1.5, blast: 0, shake: 1.9, gun: 24,
                 pitch: 'Slow, punches through lines and armor',
                 levels: [{ text: 'Damage +30%', damage: 1.3 }, { text: 'Pierce +2 zombies', pierce: 2 }, { text: 'Fire rate +30%', fireRate: 1.3 }, { text: 'Armor breaker: double damage vs armored and bosses', vsHeavy: 1.34 }],
                 evoStat: 'damage', evo: { name: 'MINIGUN', text: 'Fire rate x2. Bullets go through everything', fireRate: 2, pierce: 99, spread: 1.8 } }
@@ -241,9 +246,9 @@ const CONFIG = {
   // `vsHeavy` is the damage multiplier against armored zombies, mutants and bosses: area weapons need it, or a boss shrugs them off.
   gadgets: {
     drone:    { name: 'SENTRY DRONE', pitch: 'Circles you and shoots the nearest zombie',
-                base: { damage: 24, rate: 2.6, range: 400, count: 1, pierce: 0 },
+                base: { damage: 32, rate: 2.9, range: 420, count: 1, pierce: 0 },
                 levels: [{ text: 'Damage +35%', mul: { damage: 1.35 } }, { text: 'Fire rate +35%', mul: { rate: 1.35 } }, { text: 'A second drone', add: { count: 1 } }, { text: 'Damage +40%', mul: { damage: 1.4 } }],
-                evoStat: 'haste', evo: { name: 'GUNSHIP', text: 'Three drones. Shots pierce 2 zombies', add: { count: 1, pierce: 2 }, mul: { damage: 1.25 } } },
+                evoStat: 'haste', evo: { name: 'GUNSHIP', text: 'Three drones. Shots pierce 3 zombies', add: { count: 1, pierce: 3 }, mul: { damage: 1.25 } } },
     launcher: { name: 'LAUNCHER', pitch: 'Lobs a grenade into the thickest crowd',
                 base: { damage: 70, cd: 1.9, range: 520, blast: 88, cluster: 0, bomblets: 0, vsHeavy: 1.5 },
                 levels: [{ text: 'Blast radius +25%', mul: { blast: 1.25 } }, { text: 'Damage +35%', mul: { damage: 1.35 } }, { text: 'Fires 30% more often', mul: { cd: 0.77 } }, { text: 'Cluster: a second blast right after', add: { cluster: 1 } }],
@@ -256,8 +261,8 @@ const CONFIG = {
                 base: { damage: 8, rate: 9, range: 190, cone: 0.34, burn: 12, burnTime: 2.6, inferno: 0, vsHeavy: 1.3 },
                 levels: [{ text: 'Reach +20%', mul: { range: 1.2 } }, { text: 'Damage and burn +35%', mul: { damage: 1.35, burn: 1.35 } }, { text: 'Wider cone +35%', mul: { cone: 1.35 } }, { text: 'Burn x2 and lasts longer', mul: { burn: 2, burnTime: 1.5 } }],
                 evoStat: 'health', evo: { name: 'INFERNO', text: 'Zombies that die burning explode in flames', add: { inferno: 1 }, mul: { damage: 1.3 } } },
-    saws:     { name: 'SAW BLADES', pitch: 'Blades orbit you and shred anything that touches them',
-                base: { damage: 24, count: 2, orbit: 78, spin: 3.2, size: 15, hitCd: 0.4, vsHeavy: 1.3 },
+    saws:     { name: 'SAW BLADES', pitch: 'Blades orbit you, shred what they touch and slow it down',
+                base: { damage: 42, count: 2, orbit: 98, spin: 3.4, size: 18, hitCd: 0.33, slow: 0.7, vsHeavy: 1.3 },
                 levels: [{ text: 'A third blade', add: { count: 1 } }, { text: 'Damage +35%', mul: { damage: 1.35 } }, { text: 'Wider orbit, faster spin', mul: { orbit: 1.2, spin: 1.25 } }, { text: 'A fourth blade', add: { count: 1 } }],
                 evoStat: 'speed', evo: { name: 'BUZZ STORM', text: 'Six bigger blades. They hit twice as often', add: { count: 2 }, mul: { size: 1.4, hitCd: 0.5, damage: 1.2 } } },
     mines:    { name: 'MINES', pitch: 'Drops mines behind you. Great for holding a spot',
@@ -276,7 +281,7 @@ const CONFIG = {
     glass:      { name: 'Glass Cannon',   text: ['Damage +40%'], bad: ['Max health -20%'] },
     secondWind: { name: 'Second Wind',    text: ['Revive once with 40% health', 'and a knockback shockwave'] },
     lastStand:  { name: 'Last Stand',     text: ['Below 35% health:', 'damage +50%, fire rate +30%'] },
-    reflex:     { name: 'Reflex',         text: ['When you get hurt, zombies slow to a crawl', 'for 2.5s. Recharges in 20s'] },
+    reflex:     { name: 'Reflex',         text: ['When you get hurt, zombies slow to a crawl for 4s', 'and you hit 30% harder. Recharges in 10s'] },
     shield:     { name: 'Energy Shield',  text: ['Blocks one hit completely', 'Recharges in 14s'] },
     incendiary: { name: 'Incendiary',     text: ['Bullet hits set zombies on fire'] },
     frenzy:     { name: 'Frenzy',         text: ['Every kill: fire rate +1.5% for a moment', 'Builds up to +30%'] }
@@ -412,19 +417,68 @@ const CONFIG = {
     overtimeSpeed: 0.05, overtimeSpeedMax: 1.7
   },
 
+  // SKINS: looks only, no numbers. A skin recolours your jacket, cap and backpack over any operator; EPIC and LEGENDARY ones glow.
+  // You win them from the LUCKY CRATE (main menu), paid with gold. rar: 0 COMMON, 1 RARE, 2 EPIC, 3 LEGENDARY.
+  skins: {
+    urban:    { name: 'URBAN GREY', rar: 0, col: ['#8a929c', '#3a4048'], pack: '#565d66' },
+    forest:   { name: 'FOREST',     rar: 0, col: ['#4f7a48', '#243a22'], pack: '#6b5a34' },
+    desert:   { name: 'DESERT',     rar: 0, col: ['#d6b98a', '#7a5f38'], pack: '#9a7a4a' },
+    navy:     { name: 'NAVY',       rar: 0, col: ['#3d5a8c', '#16243e'], pack: '#b8c0cc' },
+    rust:     { name: 'RUST',       rar: 0, col: ['#b0603a', '#4a2414'], pack: '#3a3f4a' },
+    olive:    { name: 'OLIVE DRAB', rar: 0, col: ['#7a7d4a', '#33361c'], pack: '#4a4d2c' },
+    hazmat:   { name: 'HAZMAT',     rar: 1, col: ['#f2d024', '#1c1c1c'], pack: '#1c1c1c' },
+    arctic:   { name: 'ARCTIC',     rar: 1, col: ['#f2f6fa', '#7fc4e8'], pack: '#c8d8e4' },
+    crimson:  { name: 'CRIMSON',    rar: 1, col: ['#c8202c', '#f2e8d8'], pack: '#5a0c12' },
+    midnight: { name: 'MIDNIGHT',   rar: 1, col: ['#1e1a30', '#8a5cf0'], pack: '#3a2c6a' },
+    toxic:    { name: 'TOXIC',      rar: 1, col: ['#8be03a', '#14200c'], pack: '#2c4a14' },
+    gold:     { name: 'GOLD RUSH',  rar: 2, col: ['#ffd24a', '#231a05'], pack: '#b8860b', glow: '255,210,74' },
+    neon:     { name: 'NEON',       rar: 2, col: ['#ff3ea5', '#27e0ff'], pack: '#2a1040', glow: '255,62,165' },
+    pharaoh:  { name: 'PHARAOH',    rar: 2, col: ['#18b8a8', '#f0c040'], pack: '#1a3c8a', glow: '24,184,168' },
+    inferno:  { name: 'INFERNO',    rar: 3, col: ['#ff6a1a', '#ffe08a'], pack: '#7a1404', glow: '255,106,26', ring: true },
+    spectre:  { name: 'SPECTRE',    rar: 3, col: ['#e8fbff', '#5ad8ff'], pack: '#9adcf0', glow: '120,220,255', ring: true }
+  },
+  skinOrder: ['urban', 'forest', 'desert', 'navy', 'rust', 'olive', 'hazmat', 'arctic', 'crimson', 'midnight', 'toxic', 'gold', 'neon', 'pharaoh', 'inferno', 'spectre'],
+  crate: {
+    cost: 300,                        // gold for one spin
+    odds: [0.60, 0.27, 0.10, 0.03],   // chance of COMMON, RARE, EPIC, LEGENDARY
+    refund: 0.5,                      // a skin you already own pays this share of the cost back
+    spinTime: 3.4                     // seconds the reel runs
+  },
+
+  // MAPS. RANDOM picks one for every run. In co-op the host picks.
+  maps: {
+    city:  { name: 'DOWNTOWN',  text: 'Tight streets, alleys and courtyards. The lift is in the quarantine zone' },
+    docks: { name: 'THE DOCKS', text: 'Open container yards, a warehouse to hold and the piers. The lift is on the quay' }
+  },
+  mapOrder: ['random', 'city', 'docks'],
+
   // MINI BOSSES and THE BOSS. Times are fractions of the Operation length.
   boss: {
-    minis: [
-      { at: 0.2,  kind: 'brute',   name: 'THE BRUTE',      hp: 1.2, count: 1 },
-      { at: 0.4,  kind: 'spitter', name: 'ACID MOTHER',    hp: 1.5, count: 1 },
-      { at: 0.6,  kind: 'bloat',   name: 'THE BLOAT',      hp: 1.9, count: 1 },
-      { at: 0.8,  kind: 'brute',   name: 'THE TWINS',      hp: 1.3, count: 2 }
-    ],
+    // Four mini-boss slots: when each arrives and how tough it is. WHICH mini boss comes in each slot is drawn fresh for every run
+    minis: [ { at: 0.2, hp: 1.2 }, { at: 0.4, hp: 1.4 }, { at: 0.6, hp: 1.6 }, { at: 0.8, hp: 1.8 } ],      // v8.3: 1.2, 1.5, 1.9, 2.6. The late ones outlasted the players
+    // The mini bosses. Each asks for a different way of moving. hp: on top of the slot. keep: it stays this far from you.
+    kinds: {
+      brute:   { name: 'THE BRUTE',   tip: 'THE BRUTE CHARGES, THEN THE GROUND SPLITS IN A LINE. STEP SIDEWAYS' },
+      spitter: { name: 'ACID MOTHER', tip: 'ACID MOTHER KEEPS HER DISTANCE AND RINGS YOU WITH ACID. LEAVE THROUGH THE GAP', keep: 300, noCharge: true },
+      bloat:   { name: 'THE BLOAT',   tip: 'THE BLOAT. RED CIRCLE: GET AWAY. RED RING: GET RIGHT NEXT TO IT. IT SPLITS WHEN IT DIES', noCharge: true, speed: 0.85 },
+      twins:   { name: 'THE TWINS',   tip: 'THE TWINS. KILL ONE AND THE OTHER GOES BERSERK', count: 2, hp: 0.6 },
+      stalker: { name: 'THE STALKER', tip: 'THE STALKER JUMPS ON YOU THREE TIMES IN A ROW. KEEP MOVING', noCharge: true, speed: 1.25, hp: 0.85 },
+      howler:  { name: 'THE HOWLER',  tip: 'THE HOWLER RUNS FROM YOU AND CALLS RUNNERS. CHASE IT DOWN', keep: 340, noCharge: true, speed: 1.1, hp: 0.8 }
+    },
+    kindOrder: ['brute', 'spitter', 'bloat', 'twins', 'stalker', 'howler'],
     final: { kind: 'final', name: 'THE ABOMINATION', hp: 10, size: 1.3 },
     miniSize: 1.05, extractBonus: 1.25,   // gold x this when you leave by the lift
     overtimeLoss: 0.5,                    // die in Overtime and this share of the gold you picked up there is gone. Extract and you keep it all
-    novaRadius: 185, novaWarn: 1.25, novaDamage: 34, novaEvery: 6,       // telegraphed ring: get out of it
+    novaRadius: 185, novaWarn: 1.25, novaDamage: 34, novaEvery: 6,       // telegraphed circle: get out of it
+    ringInner: 120, ringOuter: 400, ringWarn: 1.7, ringDamage: 0.85,     // telegraphed ring: the safe place is right next to the boss (or far away)
     volleyEvery: 4.2, volleyCount: 3, volleySpread: 110,                 // acid volleys around you
+    acidRing: 10, acidRingRadius: 150, acidRingTime: 1.3, acidRingEvery: 3,   // ACID MOTHER: every 3rd volley is a ring of pools around you, two of them missing
+    fissureCount: 4, fissureStep: 96, fissureRadius: 58, fissureWarn: 0.7, fissureGap: 0.14, fissureDamage: 0.7,   // after a charge: blasts in a line, one after the other
+    leapChain: 3, leapEvery: 5.5, leapGap: 0.4, leapRadius: 82, leapDamage: 0.8,   // THE STALKER: jumps in a row, then rests
+    howlEvery: 8, howlCount: 6,                                          // THE HOWLER: runners called per howl
+    splitCount: 3, splitHp: 0.14, splitSize: 0.62, splitSpeed: 1.4, splitRadius: 112, splitEvery: 3.4,   // THE BLOAT splits into these when it dies
+    berserkSpeed: 1.3, berserkCd: 2.2,                                   // the last twin
+    phase2: 0.66, phase3: 0.33,                                          // THE ABOMINATION changes at these shares of its health
     summonEvery: 18, summonCount: 14,
     gold: 25, finalGold: 150,
     overtimeMiniEvery: 150                                               // seconds between mini bosses in Overtime
@@ -483,7 +537,7 @@ const CONFIG = {
     courtWake: 260,
     mutantAtGears: 4,
     // story: a horde rushes in from one side every so often, then a short lull
-    hordeEvery: 60, hordeBase: 12, hordePerMin: 3, lull: 5, lullMul: 0.4, hordeArc: 0.6,
+    hordeEvery: 60, hordeBase: 12, hordePerMin: 3, lull: 5, lullMul: 0.4, miniLull: 0.8, hordeArc: 0.6,
     storyMutants: [480, 780],     // extra mutants (no gear) at these city times
     roof: { waveEvery: 20, waveEveryFinal: 10, waveBase: 20, waveGrowth: 3.5, capBase: 56, capGrowth: 6,
             speedMul: 1.16, hpMul: 2.3, hpPerMin: 0.15, xpMul: 0.6,   // roof zombies are at least this tough; kills give less XP
@@ -496,7 +550,7 @@ const CONFIG = {
 
   caps: {                 // hard pool sizes (never exceeded)
     zombies: 300, bullets: 300, particles: 460, casings: 140, decals: 90,
-    corpses: 44, texts: 30, pickups: 30, lights: 12, spits: 40, acids: 32, arcs: 48, orbs: 420, mines: 24, novas: 8
+    corpses: 44, texts: 30, pickups: 30, lights: 12, spits: 48, acids: 48, arcs: 48, orbs: 420, mines: 24, novas: 28
   },
 
   xp: {
@@ -525,7 +579,7 @@ const CONFIG = {
     // blew itself up: half of all damage in a late run, whatever you had built. Now they hit like your other weapons: a set blast x your DAMAGE.
     explosiveChance: 0.20, explosiveDmg: 120, explosiveRadius: 72, infernoDmg: 140,
     lastStandHp: 0.35, lastStandDamage: 1.5, lastStandRate: 1.3,
-    reflexSlow: 0.35, reflexTime: 2.5, reflexCd: 20,
+    reflexSlow: 0.35, reflexTime: 4, reflexCd: 10, reflexDamage: 1.3,
     paramedicThreshold: 0.25
   },
   barrel: { hp: 30, radius: 14, blast: 155, damage: 280, playerDamage: 30, chain: 0.14, force: 520 },
@@ -603,9 +657,9 @@ const Save = {
   ok: true,               // false when the browser refuses to store anything (a local file on some phones)
   data: {
     runs: 0, wins: 0, seenControls: false,
-    settings: { sound: true, ambience: true, shake: 1, fps: false, autoAim: true, difficulty: 0, gun: 'pistol', operator: 'scout', runMin: 15, touchAim: false },
+    settings: { sound: true, ambience: true, shake: 1, fps: false, autoAim: true, difficulty: 0, gun: 'pistol', operator: 'scout', runMin: 15, touchAim: false, map: 'random', skin: '' },
     meta: {
-      gold: 0, up: {}, unlocked: {}, done: {}, maxDiff: 0,
+      gold: 0, up: {}, unlocked: {}, done: {}, skins: {}, maxDiff: 0,
       ct: { time: 0, level: 0, kills: 0, elites: 0, minis: 0, crates: 0, evolves: 0, win0: 0, win1: 0, win2: 0, overtime: 0,
             wins: 0, gw_pistol: 0, gw_shotgun: 0, gw_hmg: 0, ow_scout: 0, ow_medic: 0, ow_engineer: 0, ow_tank: 0, ow_gambler: 0, ow_reaper: 0,
             ops: 0, threat: 0, evoRun: 0, lv5: 0, ot5: 0 }
@@ -628,7 +682,7 @@ const Save = {
     if (m && typeof m === 'object') {
       if (num(m.gold)) cur.meta.gold = Math.max(0, Math.floor(m.gold));
       if (m.up && typeof m.up === 'object') for (let i = 0; i < CONFIG.armory.length; i++) { const a = CONFIG.armory[i], v = m.up[a.id]; if (num(v)) cur.meta.up[a.id] = clamp(v | 0, 0, a.max); }
-      ['unlocked', 'done'].forEach(function (k) { if (m[k] && typeof m[k] === 'object') for (const key in m[k]) if (m[k][key] === true && key.length < 24) cur.meta[k][key] = true; });
+      ['unlocked', 'done', 'skins'].forEach(function (k) { if (m[k] && typeof m[k] === 'object') for (const key in m[k]) if (m[k][key] === true && key.length < 24) cur.meta[k][key] = true; });
       if (m.ct && typeof m.ct === 'object') for (const key in cur.meta.ct) if (num(m.ct[key])) cur.meta.ct[key] = Math.max(0, m.ct[key]);
       if (num(m.maxDiff)) cur.meta.maxDiff = clamp(m.maxDiff | 0, 0, 999);
     }
@@ -1256,8 +1310,8 @@ const Sfx = {
 // circle-vs-tile collision with sliding, BFS flow field
 // =====================================================================
 const T_FLOOR = 0, T_WALL = 1, T_GRASS = 2, T_COURT = 3, T_QZ = 4, T_LIFT = 5, T_FENCE = 6,
-      T_VOID = 7, T_ROOF = 8, T_PARAPET = 9, T_LOT = 10, T_STAIR = 11;
-function tileSolid(t) { return t === T_WALL || t === T_FENCE || t === T_VOID || t === T_PARAPET; }
+      T_VOID = 7, T_ROOF = 8, T_PARAPET = 9, T_LOT = 10, T_STAIR = 11, T_CONT = 12, T_WATER = 13, T_PIER = 14;
+function tileSolid(t) { return t === T_WALL || t === T_FENCE || t === T_VOID || t === T_PARAPET || t === T_CONT || t === T_WATER; }
 const NOPATH = 65535;
 let mapSeq = 1;
 
@@ -1486,8 +1540,43 @@ function mapConnected(m) {
 }
 
 // ---- THE CITY (60 x 45 tiles). Layout is fixed; small obstacles shuffle per run. ----
+function mapStart(m, R, list) {
+  let c = list[(R() * list.length) | 0] || list[0];
+  if (G.hooks.startIdx !== undefined && list[G.hooks.startIdx]) c = list[G.hooks.startIdx];      // tests pin the start point
+  m.start = { tx: c[0], ty: c[1], x: (c[0] + 0.5) * TS, y: (c[1] + 0.5) * TS };
+}
+// Obstacles that are there in some runs and not in others. Each one is kept only if every part of the map can still be reached.
+function shuffleObstacles(m, R, cands, chance) {
+  const w = m.w;
+  const blocked = function (x, y) {
+    if (m.solid[y * w + x]) return true;
+    if (Math.abs(x - m.start.tx) <= 1 && Math.abs(y - m.start.ty) <= 1) return true;
+    for (let i = 0; i < m.gearSpots.length; i++) if (m.gearSpots[i].tx === x && m.gearSpots[i].ty === y) return true;
+    return false;
+  };
+  m.shuffled = 0;
+  for (let i = 0; i < cands.length; i++) {
+    const c = cands[i];
+    if (R() > chance) continue;
+    const placed = [];
+    let ok = true;
+    if (c.x !== undefined) {
+      for (let y = c.y; y < c.y + c.h && ok; y++) for (let x = c.x; x < c.x + c.w; x++) if (blocked(x, y)) { ok = false; break; }
+      if (ok) placed.push(addProp(m, c.k, c.x, c.y, c.w, c.h, { color: (R() * 5) | 0 }));
+    } else {
+      for (let j = 0; j < c.cells.length; j++) if (blocked(c.cells[j][0], c.cells[j][1])) ok = false;
+      if (ok) for (let j = 0; j < c.cells.length; j++) placed.push(addProp(m, c.k, c.cells[j][0], c.cells[j][1], 1, 1, { vert: !!c.vert }));
+    }
+    if (ok && !mapConnected(m)) { for (let j = 0; j < placed.length; j++) removeProp(m, placed[j]); ok = false; }
+    if (ok) m.shuffled++;
+  }
+  m.connected = mapConnected(m);
+}
+// Which map a run is played on (see CONFIG.maps).
+function buildMap(id, seed) { return id === 'docks' ? buildDocks(seed) : buildCity(seed); }
 function buildCity(seed) {
   const m = newMap('city', 60, 45);
+  m.layout = 'city'; m.qzFrom = 42;
   const R = mulberry32(seed >>> 0);
   const w = m.w, t = m.tiles;
   t.fill(T_WALL);
@@ -1542,7 +1631,8 @@ function buildCity(seed) {
     m.roofId[y * w + x] = id;
   }
   mapFinalizeSolid(m);
-  m.start = { tx: 2, ty: 22, x: 2.5 * TS, y: 22.5 * TS };
+  // where you start: one of six street corners, drawn per run (the lift is always in the quarantine zone to the east)
+  mapStart(m, R, [[2, 22], [2, 2], [2, 42], [14, 42], [27, 42], [27, 22]]);
 
   // ---- fixed props ----
   const P = function (k, x, y, pw, ph, ex) { return addProp(m, k, x, y, pw, ph, ex); };
@@ -1583,29 +1673,7 @@ function buildCity(seed) {
     { k: 'car', x: 35, y: 42, w: 2, h: 1 }, { k: 'car', x: 40, y: 26, w: 1, h: 2 },
     { k: 'rubble', cells: [[15, 29]] }, { k: 'rubble', cells: [[26, 15]] }, { k: 'rubble', cells: [[3, 27]] }, { k: 'rubble', cells: [[28, 42]] }
   ];
-  const blocked = function (x, y) {
-    if (m.solid[y * w + x]) return true;
-    if (Math.abs(x - m.start.tx) <= 1 && Math.abs(y - m.start.ty) <= 1) return true;
-    for (let i = 0; i < m.gearSpots.length; i++) if (m.gearSpots[i].tx === x && m.gearSpots[i].ty === y) return true;
-    return false;
-  };
-  m.shuffled = 0;
-  for (let i = 0; i < cands.length; i++) {
-    const c = cands[i];
-    if (R() > 0.56) continue;
-    const placed = [];
-    let ok = true;
-    if (c.k === 'car') {
-      for (let y = c.y; y < c.y + c.h && ok; y++) for (let x = c.x; x < c.x + c.w; x++) if (blocked(x, y)) { ok = false; break; }
-      if (ok) placed.push(addProp(m, 'car', c.x, c.y, c.w, c.h, { color: (R() * 5) | 0 }));
-    } else {
-      for (let j = 0; j < c.cells.length; j++) if (blocked(c.cells[j][0], c.cells[j][1])) ok = false;
-      if (ok) for (let j = 0; j < c.cells.length; j++) placed.push(addProp(m, c.k, c.cells[j][0], c.cells[j][1], 1, 1, { vert: !!c.vert }));
-    }
-    if (ok && !mapConnected(m)) { for (let j = 0; j < placed.length; j++) removeProp(m, placed[j]); ok = false; }
-    if (ok) m.shuffled++;
-  }
-  m.connected = mapConnected(m);
+  shuffleObstacles(m, R, cands, 0.56);
 
   // ---- lamps: type 0 steady, 1 flicker, 2 dead, 3 floodlight (cold), 4 canopy ----
   const lamp = function (tx, ty, type, r) { m.lamps.push({ x: tx * TS, y: ty * TS, type: type, r: r || 235, phase: hash2((tx * 10) | 0, (ty * 10) | 0) * 40 }); };
@@ -1634,6 +1702,114 @@ function buildCity(seed) {
   }
   // explosive barrels in the city (bonus hazards)
   [[5, 18], [10, 18], [36, 23], [46, 20], [49, 26]].forEach(function (b) {
+    if (!m.solid[b[1] * w + b[0]]) m.barrels.push({ x: (b[0] + 0.5) * TS, y: (b[1] + 0.5) * TS });
+  });
+  mapIndexWalk(m);
+  return m;
+}
+
+// ---- THE DOCKS (60 x 45 tiles). Wide roads around four yards: containers, a warehouse with three doors, a fuel depot and a
+// crane yard. Open ground, long lines of fire, cover you have to walk around. The lift is on the pier, at the water. ----
+function buildDocks(seed) {
+  const m = newMap('city', 60, 45);
+  m.layout = 'docks'; m.outer = { n: 'roof', s: 'water', w: 'roof', e: 'roof' };
+  const R = mulberry32(seed >>> 0);
+  const w = m.w, t = m.tiles;
+  t.fill(T_WALL);
+  const carve = function (x0, y0, x1, y1, type) {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) t[y * w + x] = type === undefined ? T_FLOOR : type;
+  };
+  let contN = 0;
+  const cont = function (x, y, cw, ch) {           // a stack of shipping containers
+    const id = (contN++ * 3 + ((x * 7 + y * 3) % 2)) % 6, vert = ch > cw;
+    for (let yy = y; yy < y + ch; yy++) for (let xx = x; xx < x + cw; xx++) { t[yy * w + xx] = T_CONT; m.roofId[yy * w + xx] = id | (vert ? 8 : 0); }
+  };
+  // building roofs first (containers overwrite their own tiles below)
+  for (let y = 0; y < m.h; y++) for (let x = 0; x < w; x++) {
+    let id = (hash2(Math.floor(x / 7) * 5 + 1, Math.floor(y / 6) * 11 + 4) * 6) | 0;
+    if (x >= 32 && x <= 55 && y >= 4 && y <= 17) id = 7;                // the warehouse: one big roof
+    m.roofId[y * w + x] = id;
+  }
+  carve(0, 39, 59, 44, T_WATER);
+  // roads: north road, middle road, the quay; west road, the avenue, east road
+  carve(1, 1, 58, 3); carve(1, 18, 58, 20); carve(1, 35, 58, 38);
+  carve(1, 1, 3, 38); carve(28, 1, 31, 38); carve(56, 1, 58, 38);
+  m.vStreets = [[1, 3], [28, 31], [56, 58]]; m.hStreets = [[1, 3], [18, 20], [35, 38]];
+  // north-west: the container yard
+  carve(4, 4, 27, 17, T_LOT);
+  cont(6, 6, 4, 2); cont(12, 6, 4, 2); cont(19, 6, 4, 2); cont(24, 9, 2, 4);
+  cont(8, 10, 4, 2); cont(14, 10, 4, 2); cont(19, 11, 4, 2);
+  cont(5, 13, 2, 4); cont(9, 14, 4, 2); cont(15, 14, 4, 2); cont(21, 15, 4, 2);
+  // north-east: the warehouse. Three doors (south, west, north): a place to hold
+  carve(35, 6, 52, 15, T_QZ);
+  carve(43, 16, 44, 17, T_QZ); carve(32, 10, 34, 11, T_QZ); carve(47, 4, 48, 5, T_QZ);
+  // south-west: the fuel depot, with the holding pen
+  carve(4, 21, 27, 34, T_LOT);
+  for (let x = 6; x <= 13; x++) { t[23 * w + x] = T_FENCE; t[30 * w + x] = T_FENCE; }
+  for (let y = 23; y <= 30; y++) { t[y * w + 6] = T_FENCE; t[y * w + 13] = T_FENCE; }
+  carve(7, 24, 12, 29, T_QZ); carve(13, 26, 13, 27, T_QZ);
+  m.court = { x0: 7, y0: 24, x1: 12, y1: 29 };
+  carve(8, 32, 10, 33, T_WALL);                                       // pump house
+  // south-east: the crane yard
+  carve(32, 21, 55, 34, T_LOT);
+  cont(34, 22, 2, 4); cont(38, 22, 4, 2); cont(44, 23, 4, 2); cont(50, 22, 4, 2);
+  cont(36, 27, 4, 2); cont(42, 27, 2, 4); cont(46, 28, 4, 2); cont(52, 26, 2, 4);
+  cont(34, 32, 4, 2); cont(40, 32, 2, 2); cont(46, 32, 4, 2);
+  // the pier and the lift
+  carve(26, 39, 33, 42, T_PIER); carve(28, 40, 31, 42, T_LIFT);
+  m.lift = { tx0: 28, ty0: 40, tx1: 31, ty1: 42, x0: 28 * TS, y0: 40 * TS, x1: 32 * TS, y1: 43 * TS, cx: 30 * TS, cy: 41.5 * TS };
+  mapFinalizeSolid(m);
+  mapStart(m, R, [[2, 19], [57, 19], [29, 2], [2, 2], [57, 2]]);
+
+  const P = function (k, x, y, pw, ph, ex) { return addProp(m, k, x, y, pw, ph, ex); };
+  // warehouse shelves
+  [[37, 9], [38, 9], [39, 9], [40, 9], [45, 12], [46, 12], [47, 12], [48, 12], [49, 12], [38, 13], [39, 13], [51, 7], [36, 14]].forEach(function (c) { P('crate', c[0], c[1]); });
+  P('generator', 50, 14);
+  // fuel depot
+  P('silo', 16, 23, 2, 2); P('silo', 20, 23, 2, 2); P('silo', 24, 23, 2, 2); P('silo', 18, 28, 2, 2); P('silo', 22, 28, 2, 2);
+  P('car', 15, 32, 2, 1, { truck: true }); P('dumpster', 26, 33); P('generator', 11, 33);
+  // roads and the quay
+  P('car', 10, 2, 2, 1, { truck: true }); P('car', 40, 19, 2, 1, { color: 2 }); P('car', 2, 28, 1, 2, { color: 3 }); P('car', 57, 9, 1, 2, { color: 0 });
+  P('crate', 20, 36); P('crate', 21, 36); P('crate', 45, 37); P('dumpster', 52, 35); P('rubble', 12, 37); P('car', 38, 36, 2, 1, { truck: true });
+  P('crate', 26, 39); P('crate', 33, 39);
+  P('dumpster', 4, 17); P('rubble', 27, 4); P('rubble', 55, 34); P('crate', 32, 21); P('crate', 54, 21);
+
+  shuffleObstacles(m, R, [
+    { k: 'barricade', cells: [[29, 9], [30, 9]] }, { k: 'barricade', cells: [[29, 27], [30, 27]] },
+    { k: 'barricade', cells: [[14, 19], [14, 20]], vert: true }, { k: 'barricade', cells: [[44, 18], [44, 19]], vert: true },
+    { k: 'barricade', cells: [[2, 11], [3, 11]] }, { k: 'barricade', cells: [[56, 27], [57, 27]] },
+    { k: 'barricade', cells: [[20, 37], [20, 38]], vert: true }, { k: 'barricade', cells: [[41, 35], [41, 36]], vert: true },
+    { k: 'car', x: 18, y: 1, w: 2, h: 1 }, { k: 'car', x: 44, y: 2, w: 2, h: 1 }, { k: 'car', x: 22, y: 19, w: 2, h: 1 }, { k: 'car', x: 50, y: 19, w: 2, h: 1 },
+    { k: 'car', x: 1, y: 6, w: 1, h: 2 }, { k: 'car', x: 58, y: 30, w: 1, h: 2 }, { k: 'car', x: 6, y: 36, w: 2, h: 1 }, { k: 'car', x: 49, y: 37, w: 2, h: 1 },
+    { k: 'crate', cells: [[12, 9], [13, 9]] }, { k: 'crate', cells: [[17, 17], [18, 17]] }, { k: 'crate', cells: [[40, 25], [41, 25]] }, { k: 'crate', cells: [[48, 31], [49, 31]] },
+    { k: 'crate', cells: [[42, 7], [42, 8]] }, { k: 'crate', cells: [[15, 30], [16, 30]] }, { k: 'rubble', cells: [[24, 21]] }, { k: 'rubble', cells: [[5, 34]] }
+  ], 0.55);
+
+  // ---- lamps: street lamps at the crossings and along the quay, cold floodlights over the yards ----
+  const lamp = function (tx, ty, type, r) { m.lamps.push({ x: tx * TS, y: ty * TS, type: type, r: r || 235, phase: hash2((tx * 10) | 0, (ty * 10) | 0) * 40 }); };
+  for (let i = 0; i < m.vStreets.length; i++) for (let j = 0; j < m.hStreets.length; j++) {
+    const h = hash2(i * 7 + 2, j * 5 + 3);
+    lamp(m.vStreets[i][0] + 0.22, m.hStreets[j][0] + 0.22, h < 0.15 ? 2 : (h < 0.4 ? 1 : 0));
+  }
+  [9.5, 18.5, 40.5, 50.5].forEach(function (x, i) { lamp(x, 35.2, i === 1 ? 1 : 0); lamp(x + 2, 3.8, i === 2 ? 2 : 0); });
+  lamp(11.5, 9.2, 3, 300); lamp(21.5, 13.6, 3, 300); lamp(17.2, 26.6, 3, 300); lamp(22.5, 31.6, 1, 260);
+  lamp(40.5, 25.6, 3, 300); lamp(50.2, 31.2, 3, 300); lamp(45.2, 21.6, 1, 260);
+  lamp(40.2, 10.6, 0, 300); lamp(48.6, 8.6, 1, 280); lamp(44.2, 14.4, 0, 240);
+  lamp(26.3, 39.3, 3, 300); lamp(33.4, 39.3, 3, 300); lamp(9.6, 26.6, 1, 250);
+
+  const D = mulberry32(2026);
+  for (let i = 0; i < 46; i++) {
+    const tx = 1 + ((D() * 57) | 0), ty = 1 + ((D() * 37) | 0);
+    if (t[ty * w + tx] !== T_FLOOR && t[ty * w + tx] !== T_LOT) continue;
+    m.puddles.push({ x: (tx + 0.2 + D() * 0.6) * TS, y: (ty + 0.2 + D() * 0.6) * TS, rx: 14 + D() * 22, ry: 8 + D() * 12, rot: D() * Math.PI });
+  }
+  for (let i = 0; i < 60; i++) {
+    const tx = 1 + ((D() * 57) | 0), ty = 1 + ((D() * 41) | 0);
+    if (tileSolid(t[ty * w + tx])) continue;
+    m.stains.push({ x: (tx + D()) * TS, y: (ty + D()) * TS, r: 6 + D() * 16, kind: D() < 0.6 ? 0 : 1, seed: (D() * 1e6) | 0 });
+  }
+  // explosive barrels: the fuel depot is full of them
+  [[18, 26], [22, 26], [15, 28], [25, 30], [20, 31], [24, 32], [13, 33], [26, 22], [36, 30], [50, 25], [44, 9], [8, 9]].forEach(function (b) {
     if (!m.solid[b[1] * w + b[0]]) m.barrels.push({ x: (b[0] + 0.5) * TS, y: (b[1] + 0.5) * TS });
   });
   mapIndexWalk(m);
@@ -1674,6 +1850,8 @@ const CHUNK_T = 8, CHUNK_PX = CHUNK_T * TS;
 const ROOF_COLS = ['#10151e', '#131a26', '#0f141b', '#151c28', '#0e1218', '#171d27', '#12161f', '#1a2231'];
 const ROOF_EDGE = ['#28313f', '#2c3648', '#262e3b', '#2f394b', '#242b37', '#313a48', '#293141', '#40506b'];
 const CAR_COLS = ['#5d2b2b', '#2c4162', '#4b5058', '#6b6558', '#2e4c3d'];
+// shipping containers: body, the dark of the corrugation, the rim
+const CONT_COLS = [['#7a2f24', '#63241b', '#974033'], ['#24507a', '#1b3f63', '#346a9c'], ['#2f6a4a', '#24553a', '#3f8660'], ['#8a6a1c', '#705514', '#a88430'], ['#5a5f68', '#484c54', '#737a86'], ['#7a4a1e', '#623a16', '#96602c']];
 
 function rr(g, x, y, w, h, r) {
   g.beginPath();
@@ -1774,7 +1952,7 @@ function drawTile(g, m, tx, ty) {
       break;
     }
     case T_FENCE: {
-      const qz = m.kind === 'city' && tx >= 42;
+      const qz = m.qzFrom !== undefined && tx >= m.qzFrom;
       g.fillStyle = qz ? '#262c36' : '#1c2531'; g.fillRect(x, y, TS, TS);
       const vert = tileAt(m, tx, ty - 1) === T_FENCE || tileAt(m, tx, ty + 1) === T_FENCE;
       const horz = tileAt(m, tx - 1, ty) === T_FENCE || tileAt(m, tx + 1, ty) === T_FENCE;
@@ -1834,6 +2012,49 @@ function drawTile(g, m, tx, ty) {
       }
       break;
     }
+    case T_CONT: {
+      // a shipping container seen from above: corrugated lid, a rim where it ends, the gap where two stand side by side
+      const v = m.roofId[ty * m.w + tx], id = v & 7, vert = !!(v & 8), col = CONT_COLS[id % CONT_COLS.length];
+      const same = function (ax, ay) { return tileAt(m, ax, ay) === T_CONT && m.roofId[ay * m.w + ax] === v; };
+      g.fillStyle = col[0]; g.fillRect(x, y, TS, TS);
+      g.fillStyle = col[1];
+      if (vert) for (let i = 3; i < TS; i += 8) g.fillRect(x, y + i, TS, 3); else for (let i = 3; i < TS; i += 8) g.fillRect(x + i, y, 3, TS);
+      const n = !same(tx, ty - 1), so = !same(tx, ty + 1), we = !same(tx - 1, ty), e = !same(tx + 1, ty);
+      g.fillStyle = col[2];
+      if (n) g.fillRect(x, y, TS, 4); if (so) g.fillRect(x, y + TS - 4, TS, 4); if (we) g.fillRect(x, y, 4, TS); if (e) g.fillRect(x + TS - 4, y, 4, TS);
+      g.fillStyle = 'rgba(0,0,0,0.45)';
+      if (n) g.fillRect(x, y, TS, 1); if (so) g.fillRect(x, y + TS - 1, TS, 1); if (we) g.fillRect(x, y, 1, TS); if (e) g.fillRect(x + TS - 1, y, 1, TS);
+      // two containers lie side by side in a stack: a seam down the middle of the pair
+      if (vert) { if (!we && e && tx % 2 === 0) { g.fillRect(x + TS - 2, y, 2, TS); } } else if (!n && so && ty % 2 === 0) g.fillRect(x, y + TS - 2, TS, 2);
+      if (h < 0.18) { g.fillStyle = 'rgba(60,20,10,0.35)'; g.beginPath(); g.ellipse(x + 10 + h * 120, y + 20 + h * 60, 9, 5, h * 9, 0, TAU); g.fill(); }
+      break;
+    }
+    case T_WATER: {
+      g.fillStyle = '#081420'; g.fillRect(x, y, TS, TS);
+      g.lineCap = 'round';
+      for (let i = 0; i < 2; i++) {
+        const a = hash2(tx * 7 + i * 3, ty * 13 + i), b = hash2(tx * 3 + i * 11, ty * 5 + i * 7);
+        g.strokeStyle = 'rgba(120,165,215,' + (0.05 + b * 0.09).toFixed(3) + ')'; g.lineWidth = 1.6;
+        g.beginPath(); g.moveTo(x + 4 + a * 18, y + 8 + b * 30); g.quadraticCurveTo(x + 16 + a * 18, y + 4 + b * 30, x + 28 + a * 18, y + 8 + b * 30); g.stroke();
+      }
+      if (!tileSolid(tileAt(m, tx, ty - 1))) {           // the quay wall
+        g.fillStyle = '#3a4350'; g.fillRect(x, y, TS, 7); g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(x, y + 7, TS, 5);
+        g.fillStyle = '#b3922a'; for (let i = 0; i < 3; i++) g.fillRect(x + 4 + i * 16, y + 1, 8, 3);
+      }
+      if (tileAt(m, tx - 1, ty) === T_PIER || tileAt(m, tx - 1, ty) === T_LIFT) { g.fillStyle = '#2a2018'; g.fillRect(x, y, 5, TS); g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(x + 5, y, 4, TS); }
+      if (tileAt(m, tx + 1, ty) === T_PIER || tileAt(m, tx + 1, ty) === T_LIFT) { g.fillStyle = '#2a2018'; g.fillRect(x + TS - 5, y, 5, TS); }
+      if (tileAt(m, tx, ty - 1) === T_PIER || tileAt(m, tx, ty - 1) === T_LIFT) { g.fillStyle = '#2a2018'; g.fillRect(x, y, TS, 5); }
+      break;
+    }
+    case T_PIER: {
+      g.fillStyle = '#3d3024'; g.fillRect(x, y, TS, TS);
+      for (let i = 0; i < 4; i++) {
+        g.fillStyle = (i + tx) & 1 ? '#473829' : '#40321f'; g.fillRect(x + i * 12, y, 11, TS);
+        g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x + i * 12 + 11, y, 1, TS);
+        g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(x + i * 12 + 4, y + ((hash2(tx * 4 + i, ty) * 40) | 0) + 2, 3, 3);
+      }
+      break;
+    }
     default: break;   // T_VOID stays transparent
   }
 }
@@ -1844,12 +2065,12 @@ function drawTileShadow(g, m, tx, ty) {
   const x = tx * TS, y = ty * TS;
   const up = tileAt(m, tx, ty - 1), lf = tileAt(m, tx - 1, ty);
   const a = [0.5, 0.33, 0.19, 0.08];
-  if (up === T_WALL || up === T_PARAPET || up === T_FENCE) {
-    const k = up === T_WALL ? 1 : 0.55;
+  if (up === T_WALL || up === T_PARAPET || up === T_FENCE || up === T_CONT) {
+    const k = up === T_WALL ? 1 : (up === T_CONT ? 0.8 : 0.55);
     for (let i = 0; i < 4; i++) { g.fillStyle = 'rgba(0,0,0,' + (a[i] * k).toFixed(3) + ')'; g.fillRect(x, y + i * 5, TS, 5); }
   }
-  if (lf === T_WALL || lf === T_PARAPET || lf === T_FENCE) {
-    const k = lf === T_WALL ? 0.8 : 0.45;
+  if (lf === T_WALL || lf === T_PARAPET || lf === T_FENCE || lf === T_CONT) {
+    const k = lf === T_WALL ? 0.8 : (lf === T_CONT ? 0.65 : 0.45);
     for (let i = 0; i < 4; i++) { g.fillStyle = 'rgba(0,0,0,' + (a[i] * k).toFixed(3) + ')'; g.fillRect(x + i * 4, y, 4, TS); }
   }
 }
@@ -1882,6 +2103,7 @@ function drawTileMarks(g, m, tx, ty) {
 // Large painted features in world coordinates (clipped by the chunk canvas).
 function drawBigMarks(g, m, bx0, by0, bx1, by1) {
   const hit = function (x0, y0, x1, y1) { return x1 > bx0 && x0 < bx1 && y1 > by0 && y0 < by1; };
+  if (m.layout === 'docks') { drawDocksMarks(g, m, hit); return; }
   if (m.kind === 'city') {
     // basketball court lines
     const cx0 = 30 * TS + 8, cy0 = 6 * TS, cx1 = 38 * TS - 8, cy1 = 12 * TS;
@@ -1947,6 +2169,64 @@ function drawBigMarks(g, m, bx0, by0, bx1, by1) {
   }
 }
 
+// THE DOCKS: hazard paint at the doors and the lift, crane rails, bay numbers, and the ship moored at the quay.
+function drawDocksMarks(g, m, hit) {
+  const stripes = function (x, y, w, h) {
+    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+    g.fillStyle = '#b3922a'; g.fillRect(x, y, w, h);
+    g.strokeStyle = '#15181d'; g.lineWidth = 5; g.beginPath();
+    for (let i = -h - 20; i < w + h; i += 14) { g.moveTo(x + i, y + h + 2); g.lineTo(x + i + h + 4, y - 2); }
+    g.stroke(); g.restore();
+  };
+  const word = function (s, x, y, size, rot, a) {
+    g.save(); g.fillStyle = 'rgba(215,220,230,' + (a || 0.2) + ')'; g.font = font(size, F_TITLE); g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.translate(x, y); if (rot) g.rotate(rot); g.fillText(s, 0, 0); g.restore();
+  };
+  // the lift on the pier
+  if (hit(25 * TS, 38 * TS, 35 * TS, 44 * TS)) {
+    stripes(28 * TS - 8, 40 * TS - 8, 4 * TS + 16, 8); stripes(28 * TS - 8, 40 * TS, 8, 3 * TS); stripes(32 * TS, 40 * TS, 8, 3 * TS);
+    word('LIFT', 30 * TS, 39.45 * TS, 24, 0, 0.3);
+    g.strokeStyle = 'rgba(215,190,90,0.34)'; g.lineWidth = 5; g.lineCap = 'round'; g.lineJoin = 'round';
+    for (let i = 0; i < 3; i++) { const ay = (36.2 + i * 0.8) * TS; g.beginPath(); g.moveTo(30 * TS - 12, ay); g.lineTo(30 * TS, ay + 12); g.lineTo(30 * TS + 12, ay); g.stroke(); }
+  }
+  // warehouse doors
+  if (hit(32 * TS, 4 * TS, 56 * TS, 18 * TS)) {
+    stripes(43 * TS, 16 * TS + 20, 2 * TS, 7); stripes(34 * TS + 20, 10 * TS, 7, 2 * TS); stripes(47 * TS, 5 * TS + 20, 2 * TS, 7);
+    word('WAREHOUSE 4', 44 * TS, 10.6 * TS, 44, 0, 0.1);
+    g.strokeStyle = 'rgba(200,170,70,0.2)'; g.lineWidth = 3; g.strokeRect(36 * TS, 7 * TS, 16 * TS, 8 * TS - 4);
+  }
+  // crane rails across the south-east yard
+  if (hit(32 * TS, 21 * TS, 56 * TS, 35 * TS)) {
+    g.fillStyle = 'rgba(10,12,16,0.55)';
+    [25.35, 30.6].forEach(function (ry) { g.fillRect(32 * TS, ry * TS, 24 * TS, 5); g.fillRect(32 * TS, ry * TS + 14, 24 * TS, 5); });
+    g.fillStyle = 'rgba(160,170,185,0.25)';
+    [25.35, 30.6].forEach(function (ry) { g.fillRect(32 * TS, ry * TS + 1, 24 * TS, 1); g.fillRect(32 * TS, ry * TS + 15, 24 * TS, 1); });
+    word('BAY C', 44 * TS, 26.4 * TS, 30, 0, 0.14);
+  }
+  if (hit(4 * TS, 4 * TS, 28 * TS, 18 * TS)) { word('BAY A', 16.5 * TS, 8.9 * TS, 30, 0, 0.14); word('BAY B', 18 * TS, 13 * TS, 30, 0, 0.14); }
+  if (hit(4 * TS, 21 * TS, 28 * TS, 35 * TS)) {
+    word('FUEL', 21 * TS, 26.7 * TS, 34, 0, 0.16); word('NO OPEN FLAME', 20.5 * TS, 33.4 * TS, 20, 0, 0.2);
+    g.strokeStyle = 'rgba(200,70,60,0.35)'; g.lineWidth = 3; g.strokeRect(15 * TS - 14, 22 * TS + 26, 12 * TS + 6, 8 * TS - 34);
+  }
+  word('QUAY 7', 12 * TS, 36.9 * TS, 26, 0, 0.16); word('QUAY 8', 46 * TS, 36.9 * TS, 26, 0, 0.16);
+  // the ship
+  if (hit(36 * TS, 39 * TS, 59 * TS, 45 * TS)) {
+    const x0 = 37.4 * TS, x1 = 57.6 * TS, y0 = 40.1 * TS, y1 = 43.9 * TS, my = (y0 + y1) / 2;
+    g.fillStyle = 'rgba(0,0,0,0.45)'; g.beginPath(); g.moveTo(x0 + 8, y0 + 8); g.lineTo(x1 - 40, y0 + 8); g.lineTo(x1 + 8, my + 8); g.lineTo(x1 - 40, y1 + 8); g.lineTo(x0 + 8, y1 + 8); g.closePath(); g.fill();
+    g.fillStyle = '#2a3340'; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1 - 48, y0); g.lineTo(x1, my); g.lineTo(x1 - 48, y1); g.lineTo(x0, y1); g.closePath(); g.fill();
+    g.strokeStyle = '#4a5668'; g.lineWidth = 4; g.stroke();
+    g.fillStyle = '#1c232e'; g.fillRect(x0 + 10, y0 + 12, x1 - x0 - 90, y1 - y0 - 24);
+    for (let i = 0; i < 9; i++) for (let j = 0; j < 2; j++) {
+      const c = CONT_COLS[(i * 5 + j * 3) % CONT_COLS.length], cx = x0 + 96 + i * 78, cy = y0 + 20 + j * 72;
+      if (hash2(i * 3 + 1, j * 7 + 2) < 0.2) continue;
+      g.fillStyle = c[0]; g.fillRect(cx, cy, 72, 62); g.fillStyle = c[1]; for (let q = 3; q < 72; q += 8) g.fillRect(cx + q, cy, 3, 62);
+      g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = 1.5; g.strokeRect(cx, cy, 72, 62);
+    }
+    g.fillStyle = '#c9ced6'; rr(g, x0 + 14, y0 + 26, 66, y1 - y0 - 52, 5); g.fill(); g.strokeStyle = '#161a20'; g.lineWidth = 2; g.stroke();
+    g.fillStyle = '#0b1320'; g.fillRect(x0 + 60, y0 + 34, 12, y1 - y0 - 68);
+    g.fillStyle = '#8a2a22'; g.beginPath(); g.arc(x0 + 38, my, 14, 0, TAU); g.fill(); g.strokeStyle = '#161a20'; g.stroke();
+  }
+}
 function drawStain(g, s) {
   const r = mulberry32(s.seed);
   g.fillStyle = s.kind === 0 ? 'rgba(74,16,18,0.42)' : 'rgba(0,0,0,0.3)';
@@ -2104,6 +2384,17 @@ function drawProp(g, m, p) {
       g.fillStyle = 'rgba(120,200,140,0.07)'; for (let i = 0; i < 4; i++) { g.beginPath(); g.arc((r() - 0.5) * 30 - 4, (r() - 0.5) * 30 - 4, 6 + r() * 5, 0, TAU); g.fill(); }
       break;
     }
+    case 'silo': {
+      // a fuel tank: round, ribbed, a hatch on top
+      const R0 = p.w * TS / 2 - 5;
+      g.fillStyle = 'rgba(0,0,0,0.45)'; g.beginPath(); g.arc(5, 7, R0, 0, TAU); g.fill();
+      g.fillStyle = '#aab0b8'; g.beginPath(); g.arc(0, 0, R0, 0, TAU); g.fill(); g.strokeStyle = '#1a1e26'; g.lineWidth = 2.5; g.stroke();
+      g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, R0 * 0.72, 0, TAU); g.stroke(); g.beginPath(); g.arc(0, 0, R0 * 0.42, 0, TAU); g.stroke();
+      g.fillStyle = 'rgba(255,255,255,0.14)'; g.beginPath(); g.arc(-R0 * 0.3, -R0 * 0.3, R0 * 0.36, 0, TAU); g.fill();
+      g.fillStyle = '#c0392b'; g.fillRect(-R0 * 0.9, -4, R0 * 1.8, 8);
+      g.fillStyle = '#3a4048'; g.beginPath(); g.arc(0, 0, 8, 0, TAU); g.fill(); g.strokeStyle = '#1a1e26'; g.lineWidth = 1.5; g.stroke();
+      break;
+    }
     case 'ac': {
       g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(-18, -16, 44, 44);
       g.fillStyle = '#4a5360'; rr(g, -22, -22, 44, 44, 3); g.fill(); g.strokeStyle = '#191d25'; g.lineWidth = 2; g.stroke();
@@ -2156,6 +2447,41 @@ function renderChunk(m, cx, cy) {
   for (let i = 0; i < m.lamps.length; i++) if (near(m.lamps[i].x, m.lamps[i].y, 30)) drawLampPost(g, m.lamps[i]);
   return cv;
 }
+// ---- BEYOND THE BORDER. The camera can look a little past the edge of the map (see camEdge). What shows there is more of
+// the city: rooftops, or open water on a harbour side. One tile of it is drawn once and repeated; renderWorld fades it out.
+function renderOuter(m, style) {
+  const sc = m.chunkScale, size = Math.ceil(CHUNK_PX * sc);
+  const cv = makeCanvas(size, size), g = cv.getContext('2d');
+  g.setTransform(sc, 0, 0, sc, 0, 0);
+  if (style === 'water') {
+    g.fillStyle = '#081420'; g.fillRect(0, 0, CHUNK_PX, CHUNK_PX);
+    g.lineCap = 'round';
+    for (let i = 0; i < 46; i++) {
+      const a = hash2(i * 7 + 3, 91), b = hash2(i * 13 + 5, 17), c = hash2(i * 3 + 1, 55);
+      const x = 10 + a * (CHUNK_PX - 60), y = 8 + b * (CHUNK_PX - 16), len = 14 + c * 26;
+      g.strokeStyle = 'rgba(120,165,215,' + (0.05 + c * 0.09).toFixed(3) + ')'; g.lineWidth = 1.6;
+      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + len / 2, y - 3 - c * 3, x + len, y); g.stroke();
+    }
+    return cv;
+  }
+  // rooftops: four buildings to a tile, the same pieces the map's own roofs are made of
+  const ids = [1, 4, 6, 2], B = CHUNK_PX / 2;
+  for (let q = 0; q < 4; q++) {
+    const id = ids[q], x = (q & 1) * B, y = (q >> 1) * B;
+    g.fillStyle = ROOF_COLS[id]; g.fillRect(x, y, B, B);
+    g.fillStyle = ROOF_EDGE[id]; g.fillRect(x, y, B, 5); g.fillRect(x, y + B - 5, B, 5); g.fillRect(x, y, 5, B); g.fillRect(x + B - 5, y, 5, B);
+    g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x + 5, y + 5, B - 10, 2); g.fillRect(x + 5, y + B - 7, B - 10, 2); g.fillRect(x + 5, y + 5, 2, B - 10); g.fillRect(x + B - 7, y + 5, 2, B - 10);
+    g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(x + B - 1, y, 1, B); g.fillRect(x, y + B - 1, B, 1);
+    for (let i = 0; i < 5; i++) {
+      const a = hash2(q * 11 + i * 3, 7), b = hash2(q * 5 + i * 17, 23), px = x + 22 + a * (B - 70), py = y + 22 + b * (B - 66);
+      if (i < 2) { g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(px + 2, py + 3, 28, 22); g.fillStyle = '#2b3342'; g.fillRect(px, py, 28, 22); g.fillStyle = '#151a23'; g.beginPath(); g.arc(px + 14, py + 11, 7, 0, TAU); g.fill(); }
+      else if (i < 4) { g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(px + 2, py + 3, 11, 11); g.fillStyle = '#343e50'; g.fillRect(px, py, 11, 11); }
+      else { g.fillStyle = '#262e3c'; g.fillRect(px, py, 26, 18); g.fillStyle = 'rgba(240,196,110,0.16)'; g.fillRect(px + 2, py + 2, 22, 14); }
+    }
+  }
+  return cv;
+}
+function getOuter(m, style) { const key = 'o_' + style; return m.chunks[key] || (m.chunks[key] = renderOuter(m, style)); }
 function getChunk(m, cx, cy) {
   const key = cx + cy * 64;
   let c = m.chunks[key];
@@ -2177,6 +2503,7 @@ const zombies = new Pool(CONFIG.caps.zombies, function () {
     atkCd: 0, dormant: false, wakeT: 0, hx: 0, hy: 0, dead: false, silent: false, losT: 0, los: false, flank: false, side: 0, elite: false,
     st: 0, stT: 0, cd: 0, cdx: 1, cdy: 0, hasGear: false, hitPlayer: false, phase: 0, lunge: 0, lungeT: 0, lungeCd: 0, spitCd: 0, spitT: 0, fuse: -1,
     burnT: 0, burnDps: 0, burnAcc: 0, sawT: 0, inferno: false, boss: 0, bossKind: '', bname: '', novaT: 0, volleyT: 0, summonT: 0, stuck: 0, flowT: 0, farT: 0, leapT: 0, lsx: 0, lsy: 0, ltx: 0, lty: 0,
+    bs: 0, pst: 0, ph: 0, bN: 0, bT: 0, bP: 0, chainT: 0, holdT: 0, keepR: 0, noCharge: false,      // bosses: see bossAbilities
     // co-op: tg = which player it is after, tlos = it can see that player (los = YOU can see it). The n* fields are where the host last said it was
     tg: 0, tlos: false, sawT2: 0, fxBurn: 0, nx: 0, ny: 0, nvx: 0, nvy: 0, nface: 0, age: 0, seenSeq: 0, claimT: -9, rec: null };
 });
@@ -2194,7 +2521,7 @@ const spits = new Pool(CONFIG.caps.spits, function () { return { x: 0, y: 0, vx:
 const acids = new Pool(CONFIG.caps.acids, function () { return { x: 0, y: 0, r: 40, life: 0, max: 1, dmg: 0, seed: 0, fire: false, tick: 0, ghost: false }; });   // acid pools (hurt you) and fire pools (hurt them)
 const orbs = new Pool(CONFIG.caps.orbs, function () { return { x: 0, y: 0, v: 0, gold: 0, life: 0, fly: false, phase: 0 }; });      // XP orbs and gold coins
 const mines = new Pool(CONFIG.caps.mines, function () { return { x: 0, y: 0, arm: 0, life: 0, dmg: 0, blast: 0, bomblets: 0, ghost: false, vs: 1 }; });
-const novas = new Pool(CONFIG.caps.novas, function () { return { x: 0, y: 0, r: 0, t: 0, T: 1, dmg: 0, who: '', small: false }; });          // telegraphed boss blasts
+const novas = new Pool(CONFIG.caps.novas, function () { return { x: 0, y: 0, r: 0, ri: 0, t: 0, T: 1, dmg: 0, who: '', small: false }; });          // telegraphed boss blasts
 const arcs = new Pool(CONFIG.caps.arcs, function () { return { x0: 0, y0: 0, x1: 0, y1: 0, life: 0, max: 1, seed: 0 }; });
 const PCOL = ['#6a1717', '#8c2620', '#ffd27a', '#ffffff', '#8d96a3', '#ff8a3a', '#ffe9a8', '#57702f', '#7fd0ff', '#2b2f36', '#9be05a'];
 
@@ -2227,7 +2554,7 @@ function makePlayer() {
     invuln: 0, medkits: 1, fireCd: 0, gun: 'pistol', guns: { pistol: 1 }, burstLeft: 0, burstT: 0,
     kills: 0, level: 1, xp: 0, perks: {}, recoil: 0, walkT: 0, alive: true, secondWindUsed: false, reviveUsed: false, god: false,
     moving: false, flashT: 0, redraws: 3, hasMoved: false,
-    stats: {}, statOrder: [], gadgets: {}, gadgetOrder: [], evo: {}, evoSaid: {}, asc: 0, ascD: 0, ascH: 0, op: 'scout',
+    stats: {}, statOrder: [], gadgets: {}, gadgetOrder: [], evo: {}, evoSaid: {}, asc: 0, ascD: 0, ascH: 0, op: 'scout', skin: '',
     gcd: { launcher: 0, tesla: 0, flamer: 0, mines: 0 }, frenzy: 0, shieldCd: 0, droneCd: 0, droneIdx: 0, flameLightT: 0, flameAim: 0, flameOn: false,
     // co-op only: `up` is the partner's Armory, the rest is what their phone last told us
     up: null, active: false, name: '', nx: 0, ny: 0, nvx: 0, nvy: 0, seenT: 0, mhp: 100, firing: false, choosing: false, down: false, rv: 0, onLift: false,
@@ -2448,7 +2775,8 @@ function spawnZombie(type, x, y, noElite) {
   z.st = 0; z.stT = 0; z.cd = 1.5; z.cdx = 1; z.cdy = 0; z.hasGear = false; z.hitPlayer = false; z.lunge = 0;
   z.lungeT = 0; z.lungeCd = rrange(0.3, 1.5); z.spitCd = rrange(0.8, 2.2); z.spitT = 0; z.fuse = -1;
   z.burnT = 0; z.burnDps = 0; z.burnAcc = 0; z.burnSrc = ''; z.sawT = 0; z.inferno = false; z.boss = 0; z.bossKind = ''; z.bname = ''; z.novaT = 0; z.volleyT = 0; z.summonT = 0; z.stuck = 0; z.flowT = 0; z.farT = 0; z.leapT = 0;
-  z.tg = 0; z.tlos = false; z.sawT2 = 0; z.fxBurn = 0; z.nx = x; z.ny = y; z.nvx = 0; z.nvy = 0; z.nface = z.face; z.age = 0; z.seenSeq = 0; z.claimT = -9; z.rec = null;
+  z.bs = 0; z.pst = 0; z.ph = 0; z.bN = 0; z.bT = 0; z.bP = 0; z.chainT = 0; z.holdT = 0; z.keepR = 0; z.noCharge = false;
+  z.tg = 0; z.tlos = false; z.sawT2 = 0; z.fxBurn = 0; z.nx = x; z.ny = y; z.nvx = 0; z.nvy = 0; z.nface = z.face; z.age = 0; z.seenSeq = 0; z.claimT = -9; z.rec = null; z.airT = 0;
   z.bn = 0; z.bh = 0; z.evx = 0; z.evy = 0; z.upT = 0;      // the guest's record of its path (see Net.addPoint)
   if ((type === ZT_SPITTER || type === ZT_BLOATER) && !G.typeSeen[type] && Game.inRun() && !Net.guest) {
     G.typeSeen[type] = 1;
@@ -2561,6 +2889,7 @@ function killZombie(z, dx, dy, noReward) {
   }
   if (big) {
     addShake(16); G.hitStop = Math.max(G.hitStop, CONFIG.fx.hitStop); Sfx.play('slam');
+    if (z.boss === 1 && !Net.guest) bossDeath(z);          // before the rewards: what it leaves behind still counts as part of the wave
     if (!noReward) bossKilled(z);
   }
   if (G.hooks.onKill) G.hooks.onKill(z);
@@ -2776,13 +3105,15 @@ function updateZombies(dt) {
         const fld = (z.flank && m.flankOk && T === G.flankFor) ? m.flank : m.flow;
         if (z.flowT > 0) z.flowT -= dt;
         const direct = z.flowT <= 0 && ((z.tlos && dist < zc.chaseRange) || dist < 56);
-        if (z.type === ZT_SPITTER && dist < cfg.range && z.tlos) {
-          // in range: strafe sideways, back off if you close in, and get ready to spit
-          const sd = z.side < 0 ? -1 : 1;
+        if ((z.type === ZT_SPITTER && dist < cfg.range && z.tlos) || (z.keepR > 0 && dist < z.keepR * 1.3 && z.tlos)) {
+          // in range: strafe sideways, back off if you close in, and get ready to spit. (A boss that keeps its distance moves the same way.)
+          const sd = z.side < 0 ? -1 : 1, keep = z.keepR > 0 ? z.keepR : cfg.keep;
           ux = -dy * inv * sd; uy = dx * inv * sd; sp *= 0.5;
-          if (dist < cfg.keep) { ux -= dx * inv * 1.4; uy -= dy * inv * 1.4; const l = Math.hypot(ux, uy) || 1; ux /= l; uy /= l; sp = speed * 0.8; }
-          z.spitCd -= dt;
-          if (z.spitCd <= 0 && T.alive && G.spitGate <= 0) { z.spitT = cfg.windup; G.spitGate = cfg.globalCd; }      // the pack takes turns: never a carpet of acid
+          if (dist < keep) { ux -= dx * inv * 1.4; uy -= dy * inv * 1.4; const l = Math.hypot(ux, uy) || 1; ux /= l; uy /= l; sp = speed * (z.keepR > 0 ? 1 : 0.8); }
+          if (z.type === ZT_SPITTER) {
+            z.spitCd -= dt;
+            if (z.spitCd <= 0 && T.alive && G.spitGate <= 0) { z.spitT = cfg.windup; G.spitGate = cfg.globalCd; }      // the pack takes turns: never a carpet of acid
+          }
         } else if (direct) {
           ux = dx * inv; uy = dy * inv;
           if (dist > 64 && z.type !== ZT_MUTANT) {
@@ -2809,9 +3140,10 @@ function updateZombies(dt) {
         }
         if (z.slowT > 0 && z.lungeT <= 0) sp *= zc.slowOnHit;
         if (!T.alive) sp *= 0.4;
+        if (z.holdT > 0) sp = 0;                             // a boss winding up a pulse stands where the safe spot is drawn
         if (z.type === ZT_MUTANT) {
           z.cd -= dt;
-          if (z.cd <= 0 && dist < cfg.chargeRange && dist > 80 && T.alive && z.tlos) { z.st = 1; z.stT = cfg.chargeWindup; z.cdx = adx; z.cdy = ady; Sfx.play('windup'); }
+          if (z.cd <= 0 && dist < cfg.chargeRange && dist > 80 && T.alive && z.tlos && !z.noCharge && z.holdT <= 0 && z.bN <= 0) { z.st = 1; z.stT = cfg.chargeWindup; z.cdx = adx; z.cdy = ady; Sfx.play('windup'); }
         }
       }
       if (!charging && (ux !== 0 || uy !== 0) && sp > 0) z.face += angDiff(z.face, Math.atan2(uy, ux)) * Math.min(1, dt * 8);
@@ -3238,12 +3570,13 @@ function updateOrbs(dt) {
   if (xp > 0) { gainXp(xp); Sfx.play('orb'); }
   if (gold > 0) { addGold(gold); Sfx.play('coin'); }
 }
-// Telegraphed blasts: a ring fills, then it goes off. Be outside it.
-function spawnNova(x, y, r, warn, dmg, who, small) {
+// Telegraphed blasts: a circle fills, then it goes off. Be outside it.
+// With an inner radius (ri) it is a RING: the middle is safe, so the way out can be TOWARDS the boss.
+function spawnNova(x, y, r, warn, dmg, who, small, ri) {
   const n = novas.spawnForce();
-  n.x = x; n.y = y; n.r = r; n.t = 0; n.T = warn; n.dmg = dmg; n.who = who || 'boss blast'; n.small = !!small;
+  n.x = x; n.y = y; n.r = r; n.ri = ri > 0 ? ri : 0; n.t = 0; n.T = warn; n.dmg = dmg; n.who = who || 'boss blast'; n.small = !!small;
   Sfx.play('windup');
-  if (Net.hosting) Net.ev(['nv', Math.round(x), Math.round(y), Math.round(r), +warn.toFixed(2), +dmg.toFixed(1), n.who, small ? 1 : 0]);
+  if (Net.hosting) Net.ev(['nv', Math.round(x), Math.round(y), Math.round(r), +warn.toFixed(2), +dmg.toFixed(1), n.who, small ? 1 : 0, Math.round(n.ri)]);
 }
 function updateNovas(dt) {
   for (let i = novas.count - 1; i >= 0; i--) {
@@ -3251,39 +3584,165 @@ function updateNovas(dt) {
     n.t += dt;
     if (n.t < n.T) continue;
     if (n.small) { addRing(n.x, n.y, n.r * 0.3, n.r, 0.22, 'rgba(255,120,90,', 5); burst(n.x, n.y, 10, 9, 60, 260, 0.2, 0.45, 4, false); addShake(3); Sfx.play('slam'); }
-    else { addRing(n.x, n.y, n.r * 0.3, n.r, 0.3, 'rgba(255,120,90,', 9); burst(n.x, n.y, 30, 5, 80, 460, 0.25, 0.6, 5, true); addLight(n.x, n.y, n.r * 2.2, 0.25, 0.9); addShake(8); Sfx.play('boom'); }
-    if (P.alive && Math.hypot(P.x - n.x, P.y - n.y) < n.r + CONFIG.player.radius * 0.5) hurtPlayer(n.dmg, n.x, n.y, 520, n.who);
+    else { addRing(n.x, n.y, Math.max(n.ri, n.r * 0.3), n.r, 0.3, 'rgba(255,120,90,', 9); burst(n.x, n.y, 30, 5, 80, 460, 0.25, 0.6, 5, true); addLight(n.x, n.y, n.r * 2.2, 0.25, 0.9); addShake(8); Sfx.play('boom'); }
+    const d = Math.hypot(P.x - n.x, P.y - n.y);
+    if (P.alive && n.dmg > 0 && d < n.r + CONFIG.player.radius * 0.5 && (n.ri <= 0 || d > n.ri)) hurtPlayer(n.dmg, n.x, n.y, n.ri > 0 ? 260 : 520, n.who);
     novas.kill(i);
   }
 }
-// What mini bosses and the boss do on top of the mutant's charge.
-function bossAbilities(z, dt, T) {
-  const b = CONFIG.boss, final = z.boss === 2, rage = final && z.hp < z.maxHp * 0.5 ? 0.65 : 1, dm = G.dmgMul;
-  if (z.bossKind === 'bloat' || final) {
-    z.novaT -= dt;
-    if (z.novaT <= 0) { z.novaT = b.novaEvery * rage * (final ? 1 : 0.85); spawnNova(z.x, z.y, b.novaRadius * (final ? 1.25 : 1), b.novaWarn, b.novaDamage * dm, z.bname); }
+
+// ---- BOSSES. Every mini boss asks for a different way of moving; THE ABOMINATION changes twice as it loses health. ----
+// Everything a boss does is made of things both phones already share in co-op: blasts on the ground (spawnNova), acid globs,
+// jumps, charges and the zombies it calls. The host's phone decides, the partner's phone is told.
+// After a charge: the ground splits in a line ahead of it, one blast after the other. Step sideways.
+function fissure(z, dx, dy, n) {
+  const b = CONFIG.boss, m = G.map;
+  for (let i = 0; i < n; i++) {
+    const d = z.r + 34 + i * b.fissureStep, x = z.x + dx * d, y = z.y + dy * d;
+    if (solidPx(m, x, y)) break;
+    spawnNova(x, y, b.fissureRadius, b.fissureWarn + i * b.fissureGap, b.novaDamage * b.fissureDamage * G.dmgMul, z.bname, true);
   }
-  if (z.bossKind === 'spitter' || final) {
+}
+// Acid globs around the target (the first one right on it).
+function acidVolley(z, T, n) {
+  const b = CONFIG.boss, sc = CONFIG.zombies.spitter, bax = T === PEER ? PEER.ax : T.x, bay = T === PEER ? PEER.ay : T.y;
+  for (let k = 0; k < n; k++) {
+    const s = spits.spawn(); if (!s) break;
+    const a = rand() * TAU, d = k === 0 ? 0 : b.volleySpread * rrange(0.5, 1);
+    let tx = bax + Math.cos(a) * d, ty = bay + Math.sin(a) * d;
+    if (solidPx(G.map, tx, ty)) { tx = T.x; ty = T.y; }
+    s.sx = s.x = z.x; s.sy = s.y = z.y; s.tx = tx; s.ty = ty; s.t = 0; s.h = 0; s.T = rrange(1.0, 1.4);
+    s.vx = (tx - z.x) / s.T; s.vy = (ty - z.y) / s.T; s.life = s.T; s.dmg = sc.spitDamage * 1.5 * G.dmgMul;
+    if (Net.hosting) Net.spit(s);
+  }
+  Sfx.play('spit');
+}
+// A ring of acid pools around the target with two next to each other left out: that gap is the way out.
+function acidRing(z, T) {
+  const b = CONFIG.boss, sc = CONFIG.zombies.spitter, n = b.acidRing, gap = rint(n);
+  const bax = T === PEER ? PEER.ax : T.x, bay = T === PEER ? PEER.ay : T.y;
+  for (let k = 0; k < n; k++) {
+    if (k === gap || k === (gap + 1) % n) continue;
+    const a = k / n * TAU, tx = bax + Math.cos(a) * b.acidRingRadius, ty = bay + Math.sin(a) * b.acidRingRadius;
+    if (solidPx(G.map, tx, ty)) continue;
+    const s = spits.spawn(); if (!s) break;
+    s.sx = s.x = z.x; s.sy = s.y = z.y; s.tx = tx; s.ty = ty; s.t = 0; s.h = 0; s.T = b.acidRingTime;
+    s.vx = (tx - z.x) / s.T; s.vy = (ty - z.y) / s.T; s.life = s.T; s.dmg = sc.spitDamage * 1.5 * G.dmgMul;
+    if (Net.hosting) Net.spit(s);
+  }
+  Sfx.play('spit');
+}
+// The pulse of THE BLOAT: a circle around it (get away), then a ring around it (get right next to it), in turn. It stands still for both.
+function bossPulse(z, ringToo, scale) {
+  const b = CONFIG.boss, dm = G.dmgMul;
+  if (ringToo && (z.bP++ & 1)) { spawnNova(z.x, z.y, b.ringOuter * scale, b.ringWarn, b.novaDamage * b.ringDamage * dm, z.bname, false, b.ringInner * scale); z.holdT = b.ringWarn; }
+  else { spawnNova(z.x, z.y, b.novaRadius * scale, b.novaWarn, b.novaDamage * dm, z.bname); z.holdT = b.novaWarn; }
+}
+// One jump: over the walls, down on where the target stands now. The red circle shows where.
+function bossLeap(z, T) {
+  const b = CONFIG.boss, lp = CONFIG.leap;
+  let ax = T === PEER ? PEER.ax : T.x, ay = T === PEER ? PEER.ay : T.y;
+  if (solidPx(G.map, ax, ay)) { ax = T.x; ay = T.y; }
+  z.leapT = lp.time; z.lsx = z.x; z.lsy = z.y; z.ltx = ax; z.lty = ay; z.st = 0;
+  spawnNova(ax, ay, b.leapRadius, lp.time, b.novaDamage * b.leapDamage * G.dmgMul, z.bname, true);
+  Sfx.play('roar');
+}
+// Jumps in a row, then a rest. Returns nothing; runs the boss's own counters (bN jumps left, bT until the next one, chainT until the next row).
+function leapChain(z, dt, T, count, every) {
+  if (z.leapT > 0) return;
+  if (z.bN > 0) {
+    z.bT -= dt;
+    if (z.bT <= 0) { bossLeap(z, T); z.bN--; z.bT = CONFIG.boss.leapGap; if (z.bN <= 0) z.chainT = every; }
+    return;
+  }
+  z.chainT -= dt;
+  if (z.chainT <= 0 && z.st === 0 && z.holdT <= 0 && Math.hypot(T.x - z.x, T.y - z.y) < 900) { z.bN = count; z.bT = 0; }
+}
+// Host: zombies a boss calls come in from off screen like any others.
+function bossCall(type, n) {
+  n = Math.max(1, Math.round(n * G.diff.spawn * CONFIG.tune.enemyCount * (PEER.active ? CONFIG.coop.spawn : 1)));
+  for (let k = 0; k < n && zombies.count < CONFIG.caps.zombies - 16; k++) { const p = pickSpawnPoint(); if (p) spawnZombie(type, p.x, p.y, true); }
+}
+function bossAbilities(z, dt, T) {
+  const b = CONFIG.boss, kind = z.bossKind;
+  const ended = z.pst === 2 && z.st !== 2;          // its charge has just ended (it ran out, hit a wall, or hit someone)
+  z.pst = z.st;
+  if (z.holdT > 0) z.holdT -= dt;
+  if (z.boss === 2) { bossFinal(z, dt, T, ended); return; }
+  if (kind === 'brute') { if (ended) fissure(z, z.cdx, z.cdy, b.fissureCount); }
+  else if (kind === 'spitter') {
     z.volleyT -= dt;
     if (z.volleyT <= 0 && z.tlos) {
-      z.volleyT = b.volleyEvery * rage;
-      const sc = CONFIG.zombies.spitter, n = b.volleyCount + (final ? 2 : 0);
-      for (let k = 0; k < n; k++) {
-        const s = spits.spawn(); if (!s) break;
-        const a = rand() * TAU, d = k === 0 ? 0 : b.volleySpread * rrange(0.5, 1);
-        const bax = T === PEER ? PEER.ax : T.x, bay = T === PEER ? PEER.ay : T.y;
-        let tx = bax + Math.cos(a) * d, ty = bay + Math.sin(a) * d;
-        if (solidPx(G.map, tx, ty)) { tx = T.x; ty = T.y; }
-        s.sx = s.x = z.x; s.sy = s.y = z.y; s.tx = tx; s.ty = ty; s.t = 0; s.h = 0; s.T = rrange(1.0, 1.4);
-        s.vx = (tx - z.x) / s.T; s.vy = (ty - z.y) / s.T; s.life = s.T; s.dmg = sc.spitDamage * 1.5 * dm;
-        if (Net.hosting) Net.spit(s);
-      }
-      Sfx.play('spit');
+      z.volleyT = b.volleyEvery;
+      if (++z.bP % b.acidRingEvery === 0) acidRing(z, T); else acidVolley(z, T, b.volleyCount);
     }
-  }
-  if (final) {
+  } else if (kind === 'bloat') {
+    z.novaT -= dt;
+    if (z.novaT <= 0) { z.novaT = b.novaEvery * 0.85; bossPulse(z, true, 1); }
+  } else if (kind === 'bloatling') {
+    z.novaT -= dt;
+    if (z.novaT <= 0) { z.novaT = b.splitEvery; spawnNova(z.x, z.y, b.splitRadius, 1.0, b.novaDamage * 0.6 * G.dmgMul, z.bname, true); z.holdT = 1.0; }
+  } else if (kind === 'twins' || kind === 'twins2') {
+    if (z.bs & 2) { if (z.cd > b.berserkCd) z.cd = b.berserkCd; if (ended) fissure(z, z.cdx, z.cdy, b.fissureCount - 1); }
+  } else if (kind === 'stalker') leapChain(z, dt, T, b.leapChain, b.leapEvery);
+  else if (kind === 'howler') {
     z.summonT -= dt;
-    if (z.summonT <= 0) { z.summonT = b.summonEvery * rage; callHorde(b.summonCount, 'IT CALLS THE HORDE'); }
+    if (z.summonT <= 0) { z.summonT = b.howlEvery; bossCall(ZT_RUNNER, b.howlCount); addRing(z.x, z.y, z.r, z.r * 5, 0.5, 'rgba(220,230,255,', 4); Sfx.play('roar'); }
+  }
+}
+// THE ABOMINATION. Phase 1: charges, and the ground splits after each. Phase 2 (below two thirds): acid volleys and the
+// circle / ring pulse as well. Phase 3 (below one third): it stops pulsing and starts jumping, and everything comes faster.
+// Each change is announced: it roars (a big blast around it) and the horde answers.
+function bossFinal(z, dt, T, ended) {
+  const b = CONFIG.boss, f = z.hp / z.maxHp, ph = f > b.phase2 ? 1 : (f > b.phase3 ? 2 : 3);
+  if (ph !== z.ph) {
+    if (z.ph && ph > z.ph) {
+      worldToast(ph === 2 ? 'THE ABOMINATION SPLITS OPEN: ACID AND SHOCKWAVES NOW' : 'IT IS ENRAGED. IT JUMPS NOW. KEEP MOVING', '#ff7a7a', 'roar');
+      spawnNova(z.x, z.y, b.novaRadius * 1.45, b.novaWarn * 1.3, b.novaDamage * G.dmgMul, z.bname); z.holdT = b.novaWarn * 1.3;
+      callHorde(b.summonCount, 'IT CALLS THE HORDE'); z.summonT = b.summonEvery;
+      z.novaT = 5; z.volleyT = 3.5; z.chainT = 4; z.bN = 0;
+      if (ph === 3) z.bs |= 2;
+    }
+    z.ph = Math.max(z.ph, ph);
+  }
+  const p = z.ph, rage = p === 3 ? 0.75 : 1;
+  if (ended) fissure(z, z.cdx, z.cdy, b.fissureCount + (p === 3 ? 1 : 0));
+  if (p >= 2) {
+    z.volleyT -= dt;
+    if (z.volleyT <= 0 && z.tlos && z.leapT <= 0) { z.volleyT = b.volleyEvery * rage; acidVolley(z, T, b.volleyCount + 2); }
+  }
+  if (p === 2) {
+    z.novaT -= dt;
+    if (z.novaT <= 0 && z.st === 0) { z.novaT = b.novaEvery; bossPulse(z, true, 1.2); }
+  } else if (p === 3) leapChain(z, dt, T, 2, b.leapEvery * 1.2);
+  z.summonT -= dt;
+  if (z.summonT <= 0) { z.summonT = b.summonEvery * rage; callHorde(b.summonCount, 'IT CALLS THE HORDE'); }
+}
+// Host: what happens around a mini boss that has just died. THE BLOAT splits; the last of THE TWINS goes berserk.
+function bossDeath(z) {
+  const b = CONFIG.boss, m = G.map;
+  if (z.bossKind === 'bloat') {
+    let made = 0;
+    for (let k = 0; k < b.splitCount; k++) {
+      const a = k / b.splitCount * TAU + rand(), o = { x: z.x + Math.cos(a) * 46, y: z.y + Math.sin(a) * 46 };
+      if (solidPx(m, o.x, o.y)) { o.x = z.x; o.y = z.y; }
+      G.splitSpawn = true;                               // the one place a zombie may appear on screen: out of the thing you just killed
+      const c = spawnZombie(ZT_MUTANT, o.x, o.y, true);
+      G.splitSpawn = false;
+      if (!c) break;
+      c.boss = 1; c.bossKind = 'bloatling'; c.bname = 'BLOATLING'; c.r = z.r * b.splitSize; c.wr = Math.min(c.r, zcfg(ZT_MUTANT).wallRadius || c.r);
+      c.hp = c.maxHp = Math.max(1, z.maxHp * b.splitHp); c.speedMul = b.splitSpeed; c.noCharge = true; c.novaT = 1.6 + k * 0.9;
+      c.kx = Math.cos(a) * 520; c.ky = Math.sin(a) * 520;
+      made++;
+    }
+    if (made) worldToast('THE BLOAT SPLITS. ' + made + ' MORE TO KILL', '#ffb07a');
+  } else if (z.bossKind === 'twins' || z.bossKind === 'twins2') {
+    for (let i = 0; i < zombies.count; i++) {
+      const o = zombies.items[i];
+      if (o.dead || o === z || (o.bossKind !== 'twins' && o.bossKind !== 'twins2')) continue;
+      o.bs |= 2; o.speedMul *= b.berserkSpeed; o.cd = Math.min(o.cd, 1);
+      worldToast('THE LAST TWIN GOES BERSERK', '#ff7a7a', 'roar');
+    }
   }
 }
 function updateFx(dt) {
@@ -3335,11 +3794,13 @@ function statVal(id) {
   return (P.stats[id] || 0) * d.per + (a ? metaLv(a.id) * a.per : 0) + (opCfg().bonus[id] || 0);
 }
 function ascPower() { return Math.pow(CONFIG.ascend, P.ascD || 0); }
-function ascVital() { return Math.pow(CONFIG.ascend, P.ascH || 0); }
+function ascVital() { return Math.pow(CONFIG.ascendHp, P.ascH || 0); }
 function lowHp() { return P.perks.lastStand && P.hp < maxHp() * CONFIG.perks.lastStandHp; }
 function dmgMult() {
-  let m = (1 + statVal('damage') + (P.perks.glass ? CONFIG.perks.glassDamage : 0)) * ascPower() * CONFIG.tune.yourDamage;
+  // Glass Cannon multiplies (it used to be added to the DAMAGE stat, which made its +40% worth about +20% on a full damage build)
+  let m = (1 + statVal('damage')) * (P.perks.glass ? 1 + CONFIG.perks.glassDamage : 1) * ascPower() * CONFIG.tune.yourDamage;
   if (lowHp()) m *= CONFIG.perks.lastStandDamage;
+  if (P.perks.reflex && G.chronoT > 0) m *= CONFIG.perks.reflexDamage;
   return m;
 }
 function rateMult() {
@@ -3838,6 +4299,7 @@ function updateSaws() {
       const ox = z.x - P.x, oy = z.y - P.y, od = Math.hypot(ox, oy) || 1, crit = critRoll(0);
       burst(z.x, z.y, 2, 2, 80, 240, 0.08, 0.2, 2, true);
       damageZombie(z, gs.damage * (crit ? CONFIG.critMul : 1), ox / od, oy / od, 90, gs.vsHeavy, crit, false);
+      if (gs.slow > 0 && !GHOST && !z.dead && z.type !== ZT_MUTANT) z.slowT = Math.max(z.slowT, gs.slow);      // what a blade cuts stays slow for a moment
     }
   }
 }
@@ -4111,7 +4573,7 @@ function bonusCard(which) {
   if (which === 'ascD') return { kind: 'ascD', id: 'ascD', cat: 'BONUS', name: 'POWER', n: 1, label: lab,
     lines: ['All damage x' + a.toFixed(2), 'Yours so far: x' + ascPower().toFixed(2) + ' → x' + (ascPower() * a).toFixed(2)] };
   if (which === 'ascH') return { kind: 'ascH', id: 'ascH', cat: 'BONUS', name: 'VITALITY', n: 1, label: lab,
-    lines: ['Max health x' + a.toFixed(2) + ', heals the difference', 'Yours so far: x' + ascVital().toFixed(2) + ' → x' + (ascVital() * a).toFixed(2)] };
+    lines: ['Max health x' + CONFIG.ascendHp.toFixed(2) + ', heals the difference', 'Yours so far: x' + ascVital().toFixed(2) + ' → x' + (ascVital() * CONFIG.ascendHp).toFixed(2)] };
   return { kind: 'gold', id: 'gold', cat: 'BONUS', name: 'GOLD', n: 1, label: 'FOR THE ARMORY', lines: ['+' + CONFIG.fullGold + ' gold'] };
 }
 function rollN(room) { return room >= 2 && rand() < CONFIG.doubleChance * (1 + opVal('doubleMul')) ? 2 : 1; }
@@ -4284,6 +4746,64 @@ function useAccessCard() {
   addToast(evoList().length ? 'ACCESS CARD: EVOLUTION' : 'ACCESS CARD: SUPPLY DROP', CAT_COL.EVOLVE);
 }
 
+// ---- SKINS and the LUCKY CRATE ----
+// A skin is looks only. The crate is the gamble: pay gold, the reel spins, you get a random skin. Rarer ones come up less often.
+// One you already own pays half the price back. The result is decided and saved the moment you pay; the reel only shows it.
+const RARITY_NAME = ['COMMON', 'RARE', 'EPIC', 'LEGENDARY'], RARITY_COL = ['#b8c4d6', '#5aa9ff', '#c77dff', '#ffb02e'];
+function skinOf(id) { return id && CONFIG.skins[id] ? CONFIG.skins[id] : null; }
+function skinCols(id, fallback) { const k = skinOf(id); return k ? k.col : fallback; }
+function mySkin() { const id = Save.data.settings.skin; return id && CONFIG.skins[id] && Save.data.meta.skins[id] ? id : ''; }
+function skinsOwned() { let n = 0; for (let i = 0; i < CONFIG.skinOrder.length; i++) if (Save.data.meta.skins[CONFIG.skinOrder[i]]) n++; return n; }
+function equipSkin(id) {
+  if (id && !(CONFIG.skins[id] && Save.data.meta.skins[id])) { Sfx.play('deny'); return; }
+  Save.data.settings.skin = id || ''; Save.write(); P.skin = mySkin();
+  if (Net.mode) Net.sendProfile();
+}
+const Crate = {
+  t0: -99, reel: [], at: 0, result: '', dup: false, back: 0, said: true, lastTick: -1, prev: '', equipped: false,
+  spinning() { return G.time - this.t0 < CONFIG.crate.spinTime; },
+  hidden() { return this.spinning() ? this.back : 0; },         // gold already paid back for a duplicate, not shown until the reel stops
+  roll() {
+    const c = CONFIG.crate;
+    let r = Math.random(), rar = 0;
+    for (let i = 0; i < c.odds.length; i++) { if (r < c.odds[i]) { rar = i; break; } r -= c.odds[i]; rar = i; }
+    const list = CONFIG.skinOrder.filter(function (id) { return CONFIG.skins[id].rar === rar; });
+    return list.length ? list[(Math.random() * list.length) | 0] : CONFIG.skinOrder[0];
+  },
+  filler() { return this.roll(); },
+  buy() {
+    const m = Save.data.meta, c = CONFIG.crate;
+    if (this.spinning()) return;
+    if (m.gold < c.cost) { Sfx.play('deny'); return; }
+    const id = this.roll(), dup = !!m.skins[id];
+    m.gold -= c.cost;
+    this.back = dup ? Math.round(c.cost * c.refund) : 0;
+    if (dup) m.gold += this.back; else m.skins[id] = true;
+    const cur = skinOf(mySkin());
+    this.prev = mySkin();
+    this.equipped = !dup && (!cur || CONFIG.skins[id].rar >= cur.rar);
+    if (this.equipped) Save.data.settings.skin = id;
+    Save.write();
+    // the reel: random skins rolled with the same odds, and the one you got sitting where it will stop
+    this.reel = []; this.at = 30;
+    for (let i = 0; i < this.at + 5; i++) this.reel.push(i === this.at ? id : this.filler());
+    this.result = id; this.dup = dup; this.t0 = G.time; this.said = false; this.lastTick = -1;
+    Sfx.play('ui');
+  },
+  // where the reel is, in tiles: it starts fast and runs out exactly on the result
+  pos() { const k = clamp((G.time - this.t0) / CONFIG.crate.spinTime, 0, 1); return this.at * (1 - Math.pow(1 - k, 4)); },
+  tick() {
+    if (this.said) return;
+    const p = Math.floor(this.pos() + 0.5);
+    if (p !== this.lastTick) { this.lastTick = p; if (this.spinning()) Sfx.play('ui'); }
+    if (!this.spinning()) {
+      this.said = true; P.skin = mySkin();
+      if (Net.mode) Net.sendProfile();
+      Sfx.play(this.dup ? 'coin' : (CONFIG.skins[this.result].rar >= 2 ? 'rare' : 'levelup'));
+    }
+  }
+};
+
 // ---- bosses ----
 // Boss bounties scale with the length of the Operation, so 5, 10 and 15 minute runs pay the same gold per minute.
 function goldLen() { return clamp(runLen() / 900, 0.2, 2); }
@@ -4313,15 +4833,14 @@ function bossKilled(z) {
     return;
   }
   if (z.boss === 1) {
-    G.runCt.minis++;
-    spawnOrb(z.x, z.y, 0, Math.max(1, Math.round(b.gold * goldLen())));
-    spawnPickup(3, z.x, z.y);
+    const piece = z.bossKind === 'bloatling', wave = G.waveName || z.bname;      // the pieces THE BLOAT splits into: no bounty of their own
+    if (!piece) { G.runCt.minis++; spawnOrb(z.x, z.y, 0, Math.max(1, Math.round(b.gold * goldLen()))); spawnPickup(3, z.x, z.y); }
     let left = 0;
     for (let i = 0; i < zombies.count; i++) { const o = zombies.items[i]; if (!o.dead && o.boss === 1 && o !== z) left++; }
     // co-op: the host decides when the last mini-boss of a wave is down (the guest's copy of the wave can lag behind) and tells the guest
-    if (Net.run && Net.guest && PEER.active) { if (left) addToast(z.bname + ': ONE DOWN', '#ffb07a'); return; }
-    if (!left) { G.augQ++; G.pendingLevels++; Net.bump(); Net.augment(z.bname); P.redraws++; addToast(z.bname + ' IS DOWN. CHOOSE AN AUGMENT', CAT_COL.AUGMENT); }
-    else addToast(z.bname + ': ONE DOWN', '#ffb07a');
+    if (Net.run && Net.guest && PEER.active) { if (left && !piece && z.bossKind !== 'bloat') addToast(z.bname + ': ONE DOWN', '#ffb07a'); return; }
+    if (!left) { G.augQ++; G.pendingLevels++; Net.bump(); Net.augment(wave); P.redraws++; addToast(wave + ' IS DOWN. CHOOSE AN AUGMENT', CAT_COL.AUGMENT); }
+    else if (!piece && z.bossKind !== 'bloat') addToast(z.bname + ': ONE DOWN', '#ffb07a');
   }
 }
 
@@ -4408,6 +4927,16 @@ function chunkScaleNow() {
   const v = clamp(G.zoom * DPR, 1, Screen.coarse ? 1.25 : 1.5);
   return Math.ceil(v * 4) / 4;
 }
+// Where the camera wants to be along one axis, given where the player (plus lead) is. Inside the map it is the player.
+// Within half a screen of the border it eases off: at most `edgeSoft` of the screen ever shows what lies beyond the map.
+function camEdge(t, view, size, soft) {
+  const P = view * soft, lo = view / 2, hi = size - view / 2;
+  if (hi <= lo) return size / 2;                 // the map is narrower than the screen: stay in the middle
+  if (!(P > 0)) return clamp(t, lo, hi);
+  if (t < lo) return lo - P * (1 - Math.exp(-(lo - t) / P));
+  if (t > hi) return hi + P * (1 - Math.exp(-(t - hi) / P));
+  return t;
+}
 function updateCamera(dt, snap) {
   const v = CONFIG.view, m = G.map;
   G.zoom = clamp(H / v.worldHeight, v.minZoom, v.maxZoom);
@@ -4427,10 +4956,15 @@ function updateCamera(dt, snap) {
       if (Input.mouse.seen) { tx += lx; ty += ly; }
     } else { tx += Math.cos(P.aim) * v.stickLead; ty += Math.sin(P.aim) * v.stickLead; }
   }
+  // THE EDGE OF THE MAP. The camera used to stop dead at the border, so you slid out of the middle of the screen and into
+  // its corner (under your thumb, on a phone). Now it slows down as it nears the border and keeps going a little past it:
+  // you stay near the middle, and what shows beyond the border is the rest of the city fading into the dark.
+  tx = camEdge(tx, G.viewW, m.pw, v.edgeSoft); ty = camEdge(ty, G.viewH, m.ph, v.edgeSoftY);
   const k = snap ? 1 : 1 - Math.exp(-v.camLerp * dt);
   G.cam.x += (tx - G.cam.x) * k; G.cam.y += (ty - G.cam.y) * k;
-  if (m.pw > G.viewW) G.cam.x = clamp(G.cam.x, G.viewW / 2, m.pw - G.viewW / 2); else G.cam.x = m.pw / 2;
-  if (m.ph > G.viewH) G.cam.y = clamp(G.cam.y, G.viewH / 2, m.ph - G.viewH / 2); else G.cam.y = m.ph / 2;
+  const epx = G.viewW * v.edgeSoft, epy = G.viewH * v.edgeSoftY;
+  if (m.pw > G.viewW) G.cam.x = clamp(G.cam.x, G.viewW / 2 - epx, m.pw - G.viewW / 2 + epx); else G.cam.x = m.pw / 2;
+  if (m.ph > G.viewH) G.cam.y = clamp(G.cam.y, G.viewH / 2 - epy, m.ph - G.viewH / 2 + epy); else G.cam.y = m.ph / 2;
   if (!(G.cam.x === G.cam.x) || !(G.cam.y === G.cam.y)) { G.cam.x = P.x; G.cam.y = P.y; }
   G.shake *= Math.exp(-CONFIG.shake.decay * dt);
   if (G.shake < 0.05) G.shake = 0;
@@ -4455,7 +4989,7 @@ function runLen() { return Math.max(60, CONFIG.tune.runMinutes * 60); }
 function resetPlayer() {
   const c = CONFIG.player, st = Save.data.settings;
   P.perks = {}; P.stats = {}; P.statOrder = []; P.gadgets = {}; P.gadgetOrder = []; P.evo = {}; P.evoSaid = {}; P.asc = 0; P.ascD = 0; P.ascH = 0;
-  P.op = curOperator();
+  P.op = curOperator(); P.skin = mySkin();
   const sg = opVal('startGadget');
   if (sg && isUnlocked(sg)) { P.gadgets[sg] = 1; P.gadgetOrder.push(sg); }
   let gun = st.gun;
@@ -4502,9 +5036,11 @@ function startRun() {
   G.shake = 0; G.hitStop = 0; G.timeScale = 1; G.slowmoT = 0; G.pendingLevels = 0;
   G.toasts.length = 0; G.flash = 0; G.hurtFx = 0; G.deathT = 0; G.result = null;
   G.gold = 0; G.goldOT = 0; G.lostOT = 0; G.leapGate = 6; G.miniIdx = 0; G.bossSpawned = false; G.bossDead = false; G.bossZ = null; G.overtime = false; G.overtimeT = 0; G.otMiniT = 0; G.otMinis = 0;
-  G.accessQ = 0; G.augQ = 0; G.bankQ = 0; G.bankT = 0; G.cardWaitT = 0; G.crateT = 8; G.evoFlash = 0; G.evoName = ''; G.doneNow = []; G.magnetT = 0; G.bossQ = []; G.chalT = 1; G.warn1 = false;
+  G.accessQ = 0; G.augQ = 0; G.bankQ = 0; G.bankT = 0; G.cardWaitT = 0; G.crateT = 8; G.evoFlash = 0; G.evoName = ''; G.doneNow = []; G.magnetT = 0; G.bossQ = []; G.chalT = 1; G.warn1 = false; G.miniKinds = rollMinis(); G.waveName = '';
   G.runCt.elites = 0; G.runCt.minis = 0; G.runCt.crates = 0; G.runCt.evolves = 0;
-  loadMap(buildCity(coop ? Net.cfg.seed : (rand() * 4294967296) >>> 0));
+  const seed = coop ? Net.cfg.seed : (rand() * 4294967296) >>> 0;
+  G.mapId = coop ? Net.cfg.mapNow : pickMap(st.map, seed); G.lastMap = G.mapId;
+  loadMap(buildMap(G.mapId, seed));
   if (coop) Net.resetPeer(); else PEER.active = false;
   spawnCourtCrowd();
   G.introT = CONFIG.timers.intro;
@@ -4631,6 +5167,7 @@ function spawnCity(dt, elapsed) {
   const cap = Math.min(CONFIG.caps.zombies - 12, Math.min(s.maxZombies, s.capBase + s.capGrowth * min) * ec);
   let rate = (s.rateBase + s.rateGrowth * min) * s.rateMul * G.diff.spawn * ec;
   if (G.lullT > 0) { G.lullT -= dt; if (G.burst <= 0) rate *= s.lullMul; }      // breather after a horde
+  if (anyMiniAlive()) rate *= s.miniLull;                                        // a mini boss is the fight: the horde thins out while it lives
   G.spawnAcc = Math.min(6, G.spawnAcc + rate * dt);
   let tries = 0;
   while (G.spawnAcc >= 1 && tries++ < 4) {
@@ -4681,21 +5218,36 @@ function crowdCheck() {
 }
 
 // ---- mini bosses and the boss ----
-function queueBoss(def, final, hpBoost) { for (let k = 0; k < (final ? 1 : def.count); k++) G.bossQ.push({ def: def, final: final, boost: hpBoost || 1, said: k > 0 }); }
+// Which mini boss comes in which slot: drawn fresh for every run, never the same one twice in a run.
+function rollMinis() {
+  const pool = CONFIG.boss.kindOrder.slice(), out = [];
+  while (out.length < CONFIG.boss.minis.length && pool.length) out.push(pool.splice(rint(pool.length), 1)[0]);
+  return out;
+}
+function miniDef(i) {
+  const b = CONFIG.boss, slot = b.minis[i % b.minis.length], kind = (G.miniKinds && G.miniKinds[i % b.minis.length]) || b.kindOrder[i % b.kindOrder.length], k = b.kinds[kind];
+  return { kind: kind, name: k.name, tip: k.tip, hp: slot.hp * (k.hp || 1), count: k.count || 1 };
+}
+function queueBoss(def, final, hpBoost) { for (let k = 0; k < (final ? 1 : (def.count || 1)); k++) G.bossQ.push({ def: def, final: final, boost: hpBoost || 1, said: k > 0, idx: k }); }
 function spawnQueuedBoss() {
   if (!G.bossQ.length || zombies.count >= CONFIG.caps.zombies) return;
   const p = pickSpawnPoint();
   if (!p) return;
-  const q = G.bossQ[0], def = q.def, b = CONFIG.boss;
+  const q = G.bossQ[0], def = q.def, b = CONFIG.boss, k = b.kinds[def.kind] || {};
   const z = spawnZombie(ZT_MUTANT, p.x, p.y, true);
   if (!z) return;
   G.bossQ.shift();
-  z.boss = q.final ? 2 : 1; z.bossKind = def.kind; z.bname = def.name;
+  z.boss = q.final ? 2 : 1; z.bossKind = def.kind + (q.idx > 0 ? '2' : ''); z.bname = def.name;
   z.r *= q.final ? def.size : b.miniSize;
   z.hp = z.maxHp = z.maxHp * def.hp * q.boost * CONFIG.tune.bossHealth * (PEER.active ? CONFIG.coop.bossHp : 1);
-  z.novaT = 3; z.volleyT = 2.5; z.summonT = 9; z.farT = 0;
+  z.novaT = 3; z.volleyT = 2.5; z.summonT = q.final ? 9 : 4; z.chainT = 2.5; z.farT = 0;
+  z.keepR = k.keep || 0; z.noCharge = !!k.noCharge; z.speedMul = k.speed || 1;
   if (q.final) { G.bossZ = z; G.flash = 0.4; addShake(14); }
-  if (!q.said) worldToast(q.final ? 'THE ABOMINATION IS HERE. KILL IT' : def.name + ' IS COMING', '#ff7a7a', 'roar');
+  if (!q.said) {
+    worldToast(q.final ? 'THE ABOMINATION IS HERE. KILL IT' : def.name + ' IS COMING', '#ff7a7a', 'roar');
+    if (!q.final && def.tip && !G.typeSeen['b_' + def.kind]) { G.typeSeen['b_' + def.kind] = 1; worldToast(def.tip, '#ffd0c0'); }
+    if (!q.final) G.waveName = def.name;
+  }
 }
 // A boss you outran does not give up: it comes back in from the dark.
 function leashBosses(dt) {
@@ -4739,12 +5291,12 @@ function stageCity(dt) {
   // mini bosses at fixed points of the run, the boss when the clock runs out
   // the next mini-boss wave waits while one is still alive (two at once was a wall). The final boss never waits
   const miniAlive = G.bossQ.length > 0 || anyMiniAlive();
-  while (G.miniIdx < b.minis.length && G.elapsed >= b.minis[G.miniIdx].at * len && !miniAlive) queueBoss(b.minis[G.miniIdx++], false);
+  while (G.miniIdx < b.minis.length && G.elapsed >= b.minis[G.miniIdx].at * len && !miniAlive) queueBoss(miniDef(G.miniIdx++), false);
   if (!G.bossSpawned && G.timer <= 60 && !G.warn1) { G.warn1 = true; worldToast('60 SECONDS. SOMETHING BIG IS COMING', '#ff9a9a'); }
   if (!G.bossSpawned && G.elapsed >= len) { G.bossSpawned = true; queueBoss(b.final, true); }
   if (G.overtime) {
     G.otMiniT -= dt;
-    if (G.otMiniT <= 0) { G.otMiniT = b.overtimeMiniEvery; queueBoss(b.minis[G.otMinis % b.minis.length], false, 1.6 + 0.5 * G.otMinis); G.otMinis++; }
+    if (G.otMiniT <= 0) { G.otMiniT = b.overtimeMiniEvery; queueBoss(miniDef(G.otMinis), false, 1.6 + 0.5 * G.otMinis); G.otMinis++; }
   }
   spawnQueuedBoss();
   leashBosses(dt);
@@ -4939,7 +5491,7 @@ const RELAY_SERVERS = [
   { url: 'wss://public.cloud.shiftr.io', user: 'public', pass: 'public' },
   { url: 'wss://test.mosquitto.org:8081/mqtt' }
 ];
-const RELAY_ROOT = 'lastlift-v83/';
+const RELAY_ROOT = 'lastlift-v84/';
 function mqttStr(s) { const b = new TextEncoder().encode(s); const o = new Uint8Array(2 + b.length); o[0] = b.length >> 8; o[1] = b.length & 255; o.set(b, 2); return o; }
 function mqttPacket(head, parts) {
   let n = 0; for (let i = 0; i < parts.length; i++) n += parts[i].length;
@@ -5075,7 +5627,7 @@ function relayUnpack(u8, cb) {
 //   CALL BACK. A dead line does not end the run: both phones hold, the guest dials the room again, the host re-sends
 //          the world, play goes on.
 // =====================================================================
-const NET_VERSION = 'v8.3';
+const NET_VERSION = 'v8.4';
 const ROOM_PREFIX = 'lastlift-co-';
 const ROOM_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const ROOM_KEY = 'lastlift.room.v1';
@@ -5100,7 +5652,7 @@ const Net = {
   run: false, hosting: false, guest: false,       // a co-op run is being played, and which side you are
   starting: false,
   code: '', token: '', sid: '', peerSid: '', err: '', note: '', clock: 0, lastRx: 0, rxN: 0, lastSnap: 0,
-  cfg: { diff: 0, runMin: 15, seed: 1 }, cfgSet: false, runId: 0,
+  cfg: { diff: 0, runMin: 15, seed: 1, map: 'random', mapNow: 'city' }, cfgSet: false, runId: 0,
   ready: false,
   inbox: [], out: [], newZ: [], kills: [], gone: [], sendList: [], rq: [],
   claims: new Map(), zmap: new Map(), tomb: new Map(), hmap: new Map(), unk: new Map(),
@@ -5543,7 +6095,7 @@ const Net = {
     if (!this.run) { this.stage = 'lobby'; this.ready = false; PEER.ready = false; PEER.ver = ''; PEER.name = ''; PEER.up = {}; }
     this.send(['hi', NET_VERSION, this.profile(), this.run ? this.runId : 0, this.sid]);
     if (mode === 1) {
-      if (!this.cfgSet) { this.cfgSet = true; this.cfg.diff = clamp(Save.data.settings.difficulty | 0, 0, maxDifficulty()); this.cfg.runMin = runMinSetting(); }
+      if (!this.cfgSet) { this.cfgSet = true; this.cfg.diff = clamp(Save.data.settings.difficulty | 0, 0, maxDifficulty()); this.cfg.runMin = runMinSetting(); this.cfg.map = mapSetting(Save.data.settings.map); }
       this.sendCfg();
     }
     if (back) { this.stats.relinks++; this.resync(); }
@@ -5631,17 +6183,18 @@ const Net = {
   },
   profile() {
     const st = Save.data.settings;
-    return { op: curOperator(), gun: CONFIG.guns[st.gun] && isUnlocked(st.gun) ? st.gun : 'pistol', up: Save.data.meta.up, maxDiff: maxDifficulty(), ready: this.ready, slot4: isUnlocked('slot4') ? 1 : 0, busy: Game.inRun() ? 1 : 0 };
+    return { op: curOperator(), skin: mySkin(), gun: CONFIG.guns[st.gun] && isUnlocked(st.gun) ? st.gun : 'pistol', up: Save.data.meta.up, maxDiff: maxDifficulty(), ready: this.ready, slot4: isUnlocked('slot4') ? 1 : 0, busy: Game.inRun() ? 1 : 0 };
   },
   sendProfile() { this.ev(['pf', this.profile()]); },
-  sendCfg() { if (this.mode === 1) this.ev(['cf', this.cfg.diff, this.cfg.runMin]); },
+  sendCfg() { if (this.mode === 1) this.ev(['cf', this.cfg.diff, this.cfg.runMin, this.cfg.map]); },
   setReady(v) { this.ready = !!v; this.sendProfile(); },
   // Host: both are in the lobby and the partner is ready. Go.
   start() {
     if (this.mode !== 1 || !this.link || this.stage !== 'lobby') return;
     this.cfg.seed = ((Math.random() * 4294967295) >>> 0) || 1;
     this.flushOut();
-    this.send(['go', this.cfg.seed, this.cfg.diff, this.cfg.runMin]);
+    this.cfg.mapNow = pickMap(this.cfg.map, this.cfg.seed);        // RANDOM is settled here, once, so both phones build the same map
+    this.send(['go', this.cfg.seed, this.cfg.diff, this.cfg.runMin, this.cfg.mapNow]);
     this.starting = true;
     startRun();
   },
@@ -5751,10 +6304,10 @@ const Net = {
         break;
       }
       case 'pf': this.setPeerProfile(e[1]); break;
-      case 'cf': if (this.mode === 2) { this.cfg.diff = e[1] | 0; this.cfg.runMin = clamp(e[2] | 0, 1, 30); } break;
+      case 'cf': if (this.mode === 2) { this.cfg.diff = e[1] | 0; this.cfg.runMin = clamp(e[2] | 0, 1, 30); this.cfg.map = mapSetting(e[3]); } break;
       case 'go':
         if (this.mode !== 2) break;
-        this.cfg.seed = e[1] >>> 0; this.cfg.diff = e[2] | 0; this.cfg.runMin = clamp(e[3] | 0, 1, 30);
+        this.cfg.seed = e[1] >>> 0; this.cfg.diff = e[2] | 0; this.cfg.runMin = clamp(e[3] | 0, 1, 30); this.cfg.mapNow = CONFIG.maps[e[4]] ? e[4] : 'city';
         this.starting = true; startRun();
         break;
       case 'bye': this.onClose(true); break;
@@ -5775,6 +6328,7 @@ const Net = {
     if (!p) return;
     PEER.op = CONFIG.operators[p.op] ? p.op : 'scout';
     PEER.gun = CONFIG.guns[p.gun] ? p.gun : 'pistol';
+    PEER.skin = typeof p.skin === 'string' && CONFIG.skins[p.skin] ? p.skin : '';
     PEER.up = {};
     if (p.up && typeof p.up === 'object') for (let i = 0; i < CONFIG.armory.length; i++) { const a = CONFIG.armory[i], v = p.up[a.id]; if (typeof v === 'number' && isFinite(v)) PEER.up[a.id] = clamp(v | 0, 0, a.max); }
     PEER.maxDiff = p.maxDiff | 0; PEER.ready = !!p.ready; PEER.slot4 = !!p.slot4; PEER.busy = !!p.busy;
@@ -5807,7 +6361,7 @@ const Net = {
           s.vx = (s.tx - s.sx) / s.T; s.vy = (s.ty - s.sy) / s.T; Sfx.play('spit');
           return;
         }
-        case 'nv': spawnNova(e[1], e[2], e[3], e[4], e[5], e[6], !!e[7]); return;
+        case 'nv': spawnNova(e[1], e[2], e[3], e[4], e[5], e[6], !!e[7], e[8] | 0); return;
         case 'bx': { const b = G.barrels[e[1]]; if (b && b.alive) { b.alive = false; explode(b.x, b.y); } return; }
         case 'cr': { let n = 0; for (let i = 0; i < pickups.count; i++) if (pickups.items[i].kind === 4) n++; if (n < CONFIG.crates.max + 2) spawnPickup(4, e[1], e[2]); return; }
         case 't': addToast(e[1], e[2] || undefined); if (e[3]) Sfx.play(e[3]); return;
@@ -5900,7 +6454,7 @@ const Net = {
         dv.setUint32(o, z.uid);
         dv.setUint16(o + 4, clamp(Math.round(z.x * 16), 0, 65535)); dv.setUint16(o + 6, clamp(Math.round(z.y * 16), 0, 65535));
         dv.setUint8(o + 8, clamp(Math.ceil(z.hp / z.maxHp * 255), 0, 255));
-        dv.setUint8(o + 9, (z.dormant ? 1 : 0) | ((z.st & 3) << 1) | (z.fuse >= 0 ? 8 : 0) | (z.spitT > 0 ? 16 : 0) | (z.burnT > 0 || z.fxBurn > 0 ? 32 : 0) | (z.leapT > 0 ? 64 : 0) | (z.wakeT > 0 ? 128 : 0));
+        dv.setUint8(o + 9, (z.dormant ? 1 : 0) | ((z.st & 3) << 1) | (z.boss ? (z.bs & 3) << 3 : (z.fuse >= 0 ? 8 : 0) | (z.spitT > 0 ? 16 : 0)) | (z.burnT > 0 || z.fxBurn > 0 ? 32 : 0) | (z.leapT > 0 ? 64 : 0) | (z.wakeT > 0 ? 128 : 0));
         dv.setUint8(o + 10, Math.round((((z.face % TAU) + TAU) % TAU) / TAU * 255) & 255);
       }
       sent += n;
@@ -6030,10 +6584,16 @@ const Net = {
       z.dormant = !!(f & 1);
       const st = (f >> 1) & 3;
       if (st !== z.st) { z.st = st; if (st === 1) { z.stT = cfg.chargeWindup || 0.8; Sfx.play('windup'); } else if (st === 2) { z.hitPlayer = false; Sfx.play('roar'); } }
-      if (f & 8) { if (z.fuse < 0) z.fuse = cfg.fuse || 0.5; } else z.fuse = -1;
-      if (f & 16) { if (z.spitT <= 0) z.spitT = cfg.windup || 0.5; } else z.spitT = 0;
+      if (z.boss) z.bs = (f >> 3) & 3;                     // a boss uses these two bits for its own state (2 = berserk / enraged)
+      else {
+        if (f & 8) { if (z.fuse < 0) z.fuse = cfg.fuse || 0.5; } else z.fuse = -1;
+        if (f & 16) { if (z.spitT <= 0) z.spitT = cfg.windup || 0.5; } else z.spitT = 0;
+      }
       if ((f & 32) && z.burnT <= 0) z.fxBurn = 0.35;
-      if (f & 64) { if (z.leapT <= 0) z.leapT = lp.time; } else z.leapT = 0;
+      // in the air. It is drawn a moment behind the host (this.delay), so it stays "in the air" here that much longer than the host's flag:
+      // otherwise the last stretch of a jump over a building was drawn as a zombie walking through the wall
+      if (f & 64) { if (z.leapT <= 0) z.leapT = lp.time; z.airT = this.clock + this.delay + 0.1; }
+      else if (!(z.leapT > 0 && this.clock < (z.airT || 0))) z.leapT = 0;
       if (f & 128) z.wakeT = Math.max(z.wakeT, 0.15);
     }
   },
@@ -6209,10 +6769,10 @@ const Net = {
   },
   // The partner as they stand at the start of a run.
   resetPeer() {
-    const pe = PEER, m = G.map, keepUp = pe.up, op = pe.op, gun = pe.gun;
+    const pe = PEER, m = G.map, keepUp = pe.up, op = pe.op, gun = pe.gun, skin = pe.skin;
     const fresh = makePlayer();
     for (const k in fresh) pe[k] = fresh[k];
-    pe.up = keepUp || {}; pe.op = op; pe.gun = gun; pe.guns = {}; pe.guns[gun] = 1; pe.name = CONFIG.operators[op].name;
+    pe.up = keepUp || {}; pe.op = op; pe.gun = gun; pe.skin = skin || ''; pe.guns = {}; pe.guns[gun] = 1; pe.name = CONFIG.operators[op].name;
     const sg = CONFIG.operators[op].startGadget;
     if (sg) { pe.gadgets[sg] = 1; pe.gadgetOrder.push(sg); }
     pe.active = true; pe.alive = true; pe.hp = 100; pe.mhp = 100; pe.live = false;
@@ -6285,6 +6845,17 @@ const RUN_LENGTHS = [5, 10, 15];
 // Is counter a (0..255, wraps) the same as or newer than b? b < 0: nothing seen yet.
 function vNew(a, b) { return b < 0 || ((a - b) & 255) < 128; }
 function runMinSetting() { const v = Save.data.settings.runMin | 0; return v >= 1 && v <= 30 ? v : 15; }
+// Which map: a saved choice ('random' or a map id), and the map a run really gets. RANDOM never gives the same map twice in a row.
+function mapSetting(v) { return v === 'random' || (typeof v === 'string' && CONFIG.maps[v]) ? v : 'random'; }
+function mapName(v) { return CONFIG.maps[v] ? CONFIG.maps[v].name : 'RANDOM'; }
+function pickMap(v, seed) {
+  v = mapSetting(v);
+  if (v !== 'random') return v;
+  if (G.hooks.map && CONFIG.maps[G.hooks.map]) return G.hooks.map;      // tests pin the map
+  let ids = CONFIG.mapOrder.filter(function (k) { return !!CONFIG.maps[k]; });
+  if (ids.length > 1 && CONFIG.maps[G.lastMap]) ids = ids.filter(function (k) { return k !== G.lastMap; });
+  return ids[(seed >>> 0) % ids.length];
+}
 // =====================================================================
 // SECTION 8c: THE RUN REPORT. A flight recorder for balance.
 // Every run (alone or co-op) writes down, every 30 seconds: level, health, how many zombies were alive, how fast you
@@ -6372,7 +6943,11 @@ const Rep = {
     if (G.bossSpawned && !s.boss) { s.boss = true; this.note('BOSS ARRIVES'); }
     if (G.bossDead && !s.dead) { s.dead = true; this.note('BOSS DEAD'); }
     if (G.overtime && !s.ot) { s.ot = true; this.note('OVERTIME'); }
-    if ((G.miniIdx | 0) !== s.mini) { s.mini = G.miniIdx | 0; s.miniT = G.t; this.note('MINI BOSS WAVE ' + s.mini); }
+    if ((G.miniIdx | 0) !== s.mini) { s.mini = G.miniIdx | 0; s.miniT = G.t; s.needName = true; this.note('MINI BOSS WAVE ' + s.mini); }
+    if (s.needName) {                   // v8.4: which mini boss it is (the line-up is drawn per run)
+      for (let i = 0; i < zombies.count; i++) { const z = zombies.items[i]; if (!z.dead && z.boss === 1 && z.bname && z.bossKind !== 'bloatling') { this.note('wave ' + s.mini + ' is ' + z.bname); s.needName = false; break; } }
+    }
+    if (!this.d.map && G.mapId) this.d.map = mapName(G.mapId);
     if (s.mini > 0 && s.miniT >= 0 && G.t - s.miniT > 2 && !G.bossQ.length && !anyMiniAlive()) { this.note('mini boss wave ' + s.mini + ' dead after ' + Math.round(G.t - s.miniT) + 's'); s.miniT = -1; }
     if (G.bossZ && !G.bossZ.dead && s.bossT === undefined) s.bossT = G.t;
     if (G.bossDead && s.bossT !== undefined && !s.bossSaid) { s.bossSaid = true; this.note('boss fight took ' + Math.round(G.t - s.bossT) + 's'); }
@@ -6426,7 +7001,7 @@ const Rep = {
   // The report as text. Short lines, fixed columns: it is read by a person (or pasted into a chat).
   text(d) {
     const L = [], e = d.end || {}, f = function (n, w) { let s = String(n); while (s.length < w) s = ' ' + s; return s; };
-    L.push('LAST LIFT REPORT ' + d.v + ' | ' + d.when + ' UTC | ' + (d.coop ? 'CO-OP ' + (d.coop === 1 ? 'host' : 'guest') : 'SOLO') + ' | ' + d.diff + ' | boss at ' + d.runMin + ' min | ' + d.op + ' + ' + d.gun +
+    L.push('LAST LIFT REPORT ' + d.v + ' | ' + d.when + ' UTC | ' + (d.coop ? 'CO-OP ' + (d.coop === 1 ? 'host' : 'guest') : 'SOLO') + ' | ' + d.diff + ' | boss at ' + d.runMin + ' min | ' + (d.map ? d.map + ' | ' : '') + d.op + ' + ' + d.gun +
       (d.coop ? ' | partner ' + d.pop + ' + ' + d.pgun + ' | ping ' + d.ping + ' ms ' + d.route : ''));
     L.push('END: ' + (e.kind || 'not finished') + ' at ' + fmtTime(e.t || 0) + (e.won ? ', boss killed, overtime ' + fmtTime(e.ot) : ', boss NOT killed') + (e.by ? ', killed by ' + e.by : '') + (e.lost ? ', line lost' : '') +
       ' | level ' + e.level + ' | kills ' + e.kills + ' | gold ' + e.gold);
@@ -6704,12 +7279,21 @@ function coinIcon(g, x, y, r) {
   g.fillStyle = '#ffd24a'; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
   g.fillStyle = '#a87a10'; g.fillRect(x - r * 0.16, y - r * 0.55, r * 0.32, r * 1.1);
 }
+// A corner panel fades when you walk under it: how solid to draw the panel that covers this part of the screen.
+function hudAlpha(x0, y0, x1, y1) {
+  if (!G.map || !Game.inRun()) return 1;
+  const sx = (P.x - G.cam.x) * G.zoom + W / 2, sy = (P.y - G.cam.y) * G.zoom + H / 2, pad = 26 * G.zoom;
+  const dx = Math.max(x0 - sx, 0, sx - x1), dy = Math.max(y0 - sy, 0, sy - y1), d = Math.hypot(dx, dy);
+  return lerp(CONFIG.view.hudFade, 1, clamp((d - pad) / (44 * UI.hud), 0, 1));
+}
 function drawHUD(g, live) {
   const s = UI.hud, touch = Input.mode === 'touch';
   const noBtn = { hover: false }, hp = touch ? 11 : 4;
   const x0 = 16 * s, y0 = 14 * s, mh = maxHp(), hpF = P.hp / mh;
   // --- top left: health, stamina, medkit slot ---
   const bw = 232 * s;
+  const tlRows = Math.max(1, Math.ceil(ownedWeapons().length / 4));
+  g.save(); g.globalAlpha = hudAlpha(0, 0, x0 + 404 * s, y0 + (44 + tlRows * 39 + 22 + (PEER.active ? 62 : 16)) * s);
   const low = hpF < 0.25;
   const hpCol = low ? (Math.sin(G.time * 10) > 0 ? '#ff5a5a' : '#c73b3b') : (hpF < 0.5 ? '#e0b23c' : '#52d273');
   drawBar(g, x0, y0, bw, 18 * s, hpF, hpCol);
@@ -6731,13 +7315,13 @@ function drawHUD(g, live) {
     else if (!evo && !isGun) { g.strokeStyle = 'rgba(127,208,255,0.6)'; g.lineWidth = 1; g.stroke(); }
     const dark = evo || isGun;
     fitTxt(g, evo ? w.evo.name : GUN_TAG[id], cx + 5 * s, cy + 13.5 * s, 12.5 * s, cw - 9 * s, F_TITLE, dark ? '#1a0e00' : '#cfe9ff', 'left');
-    // second line: what stands between this weapon and its evolution
+    // second line: the ONE stat this weapon needs to evolve. Amber NEEDS: you do not carry it. Green HAS: you do.
+    // Gold READY: level 5 and the stat, so the next Access Card evolves it. (The level is the row of pips under the chip.)
     let need, ncol;
     if (evo) { need = 'EVOLVED'; ncol = '#5a3c00'; }
-    else if (st === 2) { need = 'NEEDS A CARD'; ncol = dark ? '#3a1c00' : '#ffd24a'; }
-    else if (lv >= mx) { need = 'TAKE ' + STAT_TAG[w.evoStat]; ncol = dark ? '#5a1500' : '#ffb07a'; }
-    else if (has) { need = 'LEVEL ' + lv + ' OF ' + mx; ncol = dark ? '#0d4a22' : '#7dffb0'; }
-    else { need = 'EVO: ' + STAT_TAG[w.evoStat]; ncol = dark ? 'rgba(40,20,0,0.7)' : 'rgba(200,215,235,0.62)'; }
+    else if (st === 2) { need = 'READY: NEXT CARD'; ncol = dark ? '#3a1c00' : '#ffd24a'; }
+    else if (has) { need = 'HAS ' + STAT_TAG[w.evoStat]; ncol = dark ? '#0d4a22' : '#7dffb0'; }
+    else { need = 'NEEDS ' + STAT_TAG[w.evoStat]; ncol = dark ? '#5a1500' : '#ffb07a'; }
     fitTxt(g, need, cx + 5 * s, cy + 26 * s, 10 * s, cw - 9 * s, F_UI, ncol, 'left', '700');
     g.fillStyle = evo || lv >= mx ? '#ffd24a' : (isGun ? '#ff9a3a' : '#7fd0ff');
     const pw = (cw - 4 * s) / mx;
@@ -6745,9 +7329,8 @@ function drawHUD(g, live) {
   }
   const wrows = Math.max(1, Math.ceil(own.length / perRow)), sy2 = wy + wrows * (ch + 7 * s) + 2 * s, sw = 68 * s;
   for (let i = 0; i < P.statOrder.length; i++) {
-    const id = P.statOrder[i], cx = x0 + i * (sw + cg), pair = EVO_BY_STAT[id], linked = pair && weaponLevel(pair) > 0 && !P.evo[pair];
+    const id = P.statOrder[i], cx = x0 + i * (sw + cg);
     g.fillStyle = 'rgba(6,10,18,0.7)'; rr(g, cx, sy2, sw, 16 * s, 3 * s); g.fill();
-    if (linked) { g.fillStyle = '#ffd24a'; g.fillRect(cx + 3 * s, sy2 + 14.5 * s, sw - 6 * s, 1.5 * s); }      // gold line: this stat evolves a weapon you carry
     fitTxt(g, STAT_TAG[id], cx + 4 * s, sy2 + 12 * s, 10 * s, sw - 20 * s, F_TITLE, '#9fe8bd', 'left');
     txt(g, String(P.stats[id]), cx + sw - 4 * s, sy2 + 12 * s, 10 * s, F_MONO, '#7dffb0', 'right', 'alphabetic', 'bold');
   }
@@ -6764,7 +7347,9 @@ function drawHUD(g, live) {
     if (PEER.alive) drawBar(g, x0, py2 + 15 * s, pw2, 7 * s, hf, hf < 0.3 ? '#ff5a5a' : (hf < 0.6 ? '#e0b23c' : '#52d273'));
     else fitTxt(g, P.alive ? 'DOWN. STAND ON THEM TO PICK THEM UP' : 'DOWN', x0, py2 + 22 * s, 10.5 * s, pw2, F_TITLE, Math.sin(G.time * 7) > 0 ? '#ff6b6b' : '#ffc2c2', 'left');
   }
+  g.restore();
   // --- top centre: the clock ---
+  g.save(); g.globalAlpha = hudAlpha(W / 2 - 120 * s, 0, W / 2 + 120 * s, 70 * s);
   const boss = G.bossZ && !G.bossZ.dead ? G.bossZ : null, len = runLen();
   let label, clock, col = '#e8f1ff';
   if (G.overtime) { label = 'OVERTIME'; clock = fmtTime(Math.floor(G.overtimeT)); col = '#ffd76a'; }
@@ -6786,7 +7371,9 @@ function drawHUD(g, live) {
     txt(g, boss.bname + '   ' + Math.max(0, Math.ceil(boss.hp / boss.maxHp * 100)) + '%', W / 2, topY + 10.5 * s, 11 * s, F_TITLE, '#1a0a00', 'center');
     topY += 24 * s;
   }
+  g.restore();
   // --- top right: gold, kills, mute + pause ---
+  g.save(); g.globalAlpha = hudAlpha(W - 230 * s, 0, W, 96 * s);
   const bs = 30 * s, px = W - 14 * s - bs, py = 12 * s;
   const pb = live ? UI.region('pause', px - hp, py - hp, bs + hp * 2, bs + hp * 2, pauseGame, { nav: false }) : noBtn;
   g.fillStyle = pb.hover ? 'rgba(40,58,92,0.95)' : 'rgba(6,10,18,0.7)'; rr(g, px, py, bs, bs, 5 * s); g.fill();
@@ -6809,6 +7396,7 @@ function drawHUD(g, live) {
   txt(g, 'KILLS ' + P.kills, rx, 62 * s, 13 * s, F_TITLE, 'rgba(190,205,228,0.85)', 'right');
   txt(g, G.diff.name, rx, 78 * s, 11 * s, F_TITLE, G.diffIdx === 0 ? 'rgba(125,255,176,0.8)' : (G.diffIdx === 1 ? '#ffd76a' : '#ff8a8a'), 'right');
   if (G.overtime && G.goldOT >= 1) txt(g, 'AT RISK ' + Math.floor(G.goldOT * CONFIG.boss.overtimeLoss) + '. EXTRACT TO KEEP IT', rx, 93 * s, 10.5 * s, F_TITLE, Math.sin(G.time * 5) > 0 ? '#ff8a8a' : '#ffc2c2', 'right');
+  g.restore();
   // --- bottom: XP bar ---
   const need = xpForLevel(P.level), xh = 7 * s;
   g.fillStyle = 'rgba(6,10,18,0.85)'; g.fillRect(0, H - xh - 2, W, xh + 2);
@@ -7108,7 +7696,7 @@ function panel(g, x, y, w, h) {
   g.strokeStyle = 'rgba(80,104,146,0.45)'; g.lineWidth = 1.5; g.stroke();
 }
 function goldBadge(g, x, y, s) {
-  const t = String(Save.data.meta.gold);
+  const t = String(Save.data.meta.gold - Crate.hidden());
   g.font = font(24 * s, F_TITLE);
   const w = g.measureText(t).width;
   g.fillStyle = 'rgba(8,13,22,0.82)'; rr(g, x - w - 44 * s, y, w + 54 * s, 36 * s, 6 * s); g.fill();
@@ -7214,7 +7802,7 @@ function drawGuide(g, tx, top, bottom, s) {
       ['MOVE', 'You only move. The gun and every gadget aim and fire by themselves.'],
       ['LEVEL UP', 'Kills drop blue XP orbs. Each level you pick 1 of 3 cards.'],
       ['BUILD', '1 gun, up to ' + gadgetSlots() + ' gadgets, up to ' + statSlots() + ' stats. Each goes to level 5.'],
-      ['EVOLVE', 'A weapon at level 5 + its matching stat + an ACCESS CARD = its final form.'],
+      ['EVOLVE', 'Every weapon names ONE stat it needs. Carry that stat, get the weapon to level 5, and the next ACCESS CARD turns it into its final form.'],
       ['ACCESS CARD', 'Mini bosses always drop one. Elites (the glowing ones) sometimes do.'],
       ['RUN LENGTH', 'You pick it on the PLAY screen: 5, 10 or 15 minutes until the boss. Shorter runs level faster. Gold per minute is about the same.'],
       ['MINI BOSS', 'One every ' + fmtTime(Math.round(runMinSetting() * 12)) + ' (at ' + runMinSetting() + ' minutes). Kill it and pick an AUGMENT (up to ' + CONFIG.augmentMax + ').'],
@@ -7291,6 +7879,7 @@ function drawGuide(g, tx, top, bottom, s) {
 
 function drawMenu(g) {
   const s = UI.s, sd = Save.data, meta = sd.meta, st = sd.settings;
+  Crate.tick();
   drawSkyline(g, G.time, SKY_NIGHT);
   const tx = Math.max(26 * s, W * 0.07), big = G.menu === 'main';
   const size = big ? Math.min(118 * s, W * 0.125) : Math.min(54 * s, W * 0.07), ty = big ? Math.max(size + 14 * s, H * 0.25) : size + 14 * s;
@@ -7299,8 +7888,8 @@ function drawMenu(g) {
   goldBadge(g, rightX, 14 * s, s);
   const bw = 310 * s;
   if (G.menu === 'main') {
-    spaced(g, 'V8.3   SURVIVE. KILL THE BOSS. TAKE THE LIFT. ALONE OR WITH A PARTNER.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
-    const by0 = ty + size * 0.16 + 40 * s, gap = 6 * s, bh = Math.min(46 * s, (H - by0 - 38 * s) / 6 - gap);
+    spaced(g, 'V8.4   SURVIVE. KILL THE BOSS. TAKE THE LIFT. ALONE OR WITH A PARTNER.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
+    const by0 = ty + size * 0.16 + 40 * s, gap = 6 * s, bh = Math.min(46 * s, (H - by0 - 38 * s) / 7 - gap);
     let open = 0;
     for (let i = 0; i < CONFIG.armory.length; i++) { const a = CONFIG.armory[i]; if (metaLv(a.id) < a.max && meta.gold >= armoryCost(a)) open++; }
     let done = 0;
@@ -7308,9 +7897,10 @@ function drawMenu(g) {
     UI.button(g, 'play', 'PLAY', tx, by0, bw, bh, function () { G.menu = 'deploy'; UI.focus = 0; }, { right: diffAt(clamp(st.difficulty | 0, 0, maxDifficulty())).name + '  ' + runMinSetting() + ' MIN', rightCol: '#ffd76a' });
     UI.button(g, 'coop', 'CO-OP', tx, by0 + (bh + gap), bw, bh, function () { G.menu = 'coop'; UI.focus = 0; }, { right: Net.mode ? 'IN A ROOM' : '2 PLAYERS', rightCol: '#7fd0ff' });
     UI.button(g, 'armory', 'ARMORY', tx, by0 + (bh + gap) * 2, bw, bh, function () { G.menu = 'armory'; UI.focus = 0; }, { right: open ? open + ' TO BUY' : '', rightCol: '#7dffb0' });
-    UI.button(g, 'chal', 'CHALLENGES', tx, by0 + (bh + gap) * 3, bw, bh, function () { G.menu = 'challenges'; G.chalPage = 0; UI.focus = 0; }, { right: done + '/' + CONFIG.challenges.length });
-    UI.button(g, 'guide', 'GUIDE', tx, by0 + (bh + gap) * 4, bw, bh, function () { G.menu = 'guide'; G.guidePage = 0; UI.focus = 0; }, { right: 'HOW IT WORKS', size: bh * 0.5 });
-    UI.button(g, 'settings', 'SETTINGS', tx, by0 + (bh + gap) * 5, bw, bh, function () { G.menu = 'settings'; UI.focus = 0; });
+    UI.button(g, 'crate', 'LUCKY CRATE', tx, by0 + (bh + gap) * 3, bw, bh, function () { G.menu = 'crate'; UI.focus = 0; }, { right: 'SKINS ' + skinsOwned() + '/' + CONFIG.skinOrder.length, rightCol: '#ffb02e' });
+    UI.button(g, 'chal', 'CHALLENGES', tx, by0 + (bh + gap) * 4, bw, bh, function () { G.menu = 'challenges'; G.chalPage = 0; UI.focus = 0; }, { right: done + '/' + CONFIG.challenges.length });
+    UI.button(g, 'guide', 'GUIDE', tx, by0 + (bh + gap) * 5, bw, bh, function () { G.menu = 'guide'; G.guidePage = 0; UI.focus = 0; }, { right: 'HOW IT WORKS', size: bh * 0.5 });
+    UI.button(g, 'settings', 'SETTINGS', tx, by0 + (bh + gap) * 6, bw, bh, function () { G.menu = 'settings'; UI.focus = 0; });
     // records
     const pw = Math.min(330 * s, W - tx - bw - 50 * s), px = rightX - pw, py = by0, ct = meta.ct;
     if (pw > 190 * s) {
@@ -7380,11 +7970,18 @@ function drawMenu(g) {
       if (v === rm) { g.strokeStyle = '#ffd76a'; g.lineWidth = 2.5; rr(g, rx0 + i * (rw + 4 * s), backY, rw, bh, 4 * s); g.stroke(); }
     }
     fitTxt(g, 'BOSS ARRIVES AFTER', rx0, backY - 5 * s, 10 * s, rw * 3, F_UI, '#9fb3d1', 'left', '700');
+    // which map: RANDOM (a different one every run), or one you pick
+    const mx0 = rx0 + RUN_LENGTHS.length * (rw + 4 * s) + 12 * s, mw = Math.min(250 * s, W - tx - 220 * s - 14 * s - mx0), mo = CONFIG.mapOrder, mcur = mapSetting(st.map);
+    if (mw > 110 * s) {
+      UI.button(g, 'dMap', 'MAP', mx0, backY, mw, bh, function () { st.map = mo[(mo.indexOf(mcur) + 1) % mo.length]; Save.write(); }, { size: bh * 0.4, right: mapName(mcur), rightCol: '#9fd4ff' });
+      fitTxt(g, mcur === 'random' ? 'A DIFFERENT MAP EVERY RUN. TAP TO PICK ONE' : CONFIG.maps[mcur].text.toUpperCase(), mx0, backY - 5 * s, 10 * s, W - tx - mx0 - 226 * s, F_UI, '#9fb3d1', 'left', '700');
+    }
     UI.button(g, 'deployGo', 'DEPLOY', W - tx - 220 * s, backY - 2 * s, 220 * s, bh + 2 * s, function () { startRun(); }, { center: true, accent: '#7dffb0' });
     back();
     return;
   }
   if (G.menu === 'coop') { drawCoopMenu(g, tx, top, backY, bh, s); return; }
+  if (G.menu === 'crate') { drawCrate(g, tx, top, backY, bh, s); back(); return; }
   if (G.menu === 'armory') {
     spaced(g, 'ARMORY. PERMANENT UPGRADES, PAID WITH GOLD FROM YOUR RUNS', tx, top + 14 * s, 12 * s, F_UI, '#9fb3d1', 1.6 * s, 'left', '700');
     const list = CONFIG.armory, cols = W > 900 * s ? 3 : 2, gap = 8 * s, cw = (W - tx * 2 - gap * (cols - 1)) / cols, rows = Math.ceil(list.length / cols);
@@ -7479,6 +8076,79 @@ function drawMenu(g) {
   }
   back();
 }
+// ---- LUCKY CRATE: spin for a skin, and pick which skin you wear ----
+// The player as seen from above, in a skin (or in an operator's own colours).
+function skinIcon(g, x, y, r, id, opCol, dark) {
+  const k = skinOf(id), col = dark ? ['#1a2130', '#10151f'] : (k ? k.col : opCol), pack = dark ? '#141a26' : (k ? k.pack : '#c7722a');
+  if (k && k.glow && !dark) {
+    const gr = g.createRadialGradient(x, y, 1, x, y, r * 2.2);
+    gr.addColorStop(0, 'rgba(' + k.glow + ',0.4)'); gr.addColorStop(1, 'rgba(' + k.glow + ',0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r * 2.2, 0, TAU); g.fill();
+    if (k.ring) { g.strokeStyle = 'rgba(' + k.glow + ',0.8)'; g.lineWidth = Math.max(1, r * 0.12); for (let q = 0; q < 3; q++) { const a = G.time * 2.2 + q * TAU / 3; g.beginPath(); g.arc(x, y, r * 1.55, a, a + 1.1); g.stroke(); } }
+  }
+  g.save(); g.translate(x, y); g.rotate(-Math.PI / 2);
+  g.fillStyle = pack; rr(g, -r * 1.05, -r * 0.5, r * 0.6, r, r * 0.2); g.fill();
+  g.fillStyle = '#12151b'; g.fillRect(r * 0.5, -r * 0.16, r * 1.1, r * 0.32);
+  g.strokeStyle = dark ? '#222a3a' : '#dcd5c2'; g.lineCap = 'round'; g.lineWidth = r * 0.3; g.beginPath();
+  g.moveTo(0, r * 0.72); g.lineTo(r * 0.95, r * 0.16); g.moveTo(0, -r * 0.72); g.lineTo(r * 0.7, -r * 0.12); g.stroke();
+  g.fillStyle = col[0]; g.strokeStyle = '#161920'; g.lineWidth = Math.max(1, r * 0.1);
+  g.beginPath(); g.ellipse(0, 0, r * 0.78, r * 1.04, 0, 0, TAU); g.fill(); g.stroke();
+  g.fillStyle = dark ? '#222a3a' : '#f1cfa5'; g.beginPath(); g.arc(r * 0.14, 0, r * 0.52, 0, TAU); g.fill(); g.stroke();
+  g.fillStyle = col[1]; g.beginPath(); g.arc(r * 0.14, 0, r * 0.52, Math.PI * 0.5, Math.PI * 1.5); g.fill();
+  g.restore();
+}
+function drawCrate(g, tx, top, backY, bh, s) {
+  const c = CONFIG.crate, m = Save.data.meta, w = W - tx * 2, spin = Crate.spinning(), order = CONFIG.skinOrder, opCol = CONFIG.operators[curOperator()].col;
+  spaced(g, 'LUCKY CRATE. ' + c.cost + ' GOLD A SPIN. A SKIN ONLY CHANGES HOW YOU LOOK', tx, top + 14 * s, 12 * s, F_UI, '#9fb3d1', 1.6 * s, 'left', '700');
+  // the reel
+  const ry = top + 24 * s, rh = clamp((backY - top) * 0.25, 44 * s, 96 * s), tw = rh * 1.5;
+  g.fillStyle = 'rgba(6,10,18,0.86)'; rr(g, tx, ry, w, rh, 6 * s); g.fill(); g.strokeStyle = 'rgba(80,104,146,0.5)'; g.lineWidth = 1.5; g.stroke();
+  g.save(); g.beginPath(); g.rect(tx + 2, ry + 2, w - 4, rh - 4); g.clip();
+  const idle = !Crate.reel.length, list = idle ? order : Crate.reel, pos = idle ? G.time * 0.35 : Crate.pos();
+  const first = Math.floor(pos - (w / 2) / tw) - 1, last = Math.ceil(pos + (w / 2) / tw) + 1;
+  for (let i = first; i <= last; i++) {
+    if (!idle && (i < 0 || i >= list.length)) continue;
+    const id = list[((i % list.length) + list.length) % list.length], k = CONFIG.skins[id], x = W / 2 + (i - pos) * tw - tw / 2;
+    const hit = !idle && !spin && i === Crate.at;
+    g.fillStyle = hit ? 'rgba(60,46,14,0.95)' : 'rgba(14,20,32,0.95)'; rr(g, x + 3 * s, ry + 5 * s, tw - 6 * s, rh - 10 * s, 4 * s); g.fill();
+    g.fillStyle = RARITY_COL[k.rar]; g.fillRect(x + 3 * s, ry + rh - 9 * s, tw - 6 * s, 4 * s);
+    skinIcon(g, x + tw / 2, ry + rh * 0.42, rh * 0.2, id, opCol, false);
+    fitTxt(g, k.name, x + tw / 2, ry + rh - 13 * s, Math.min(11 * s, rh * 0.15), tw - 12 * s, F_TITLE, RARITY_COL[k.rar], 'center');
+  }
+  g.restore();
+  g.fillStyle = '#ffd24a'; g.fillRect(W / 2 - 1, ry, 2, rh);
+  g.beginPath(); g.moveTo(W / 2 - 7 * s, ry - 2); g.lineTo(W / 2 + 7 * s, ry - 2); g.lineTo(W / 2, ry + 8 * s); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(W / 2 - 7 * s, ry + rh + 2); g.lineTo(W / 2 + 7 * s, ry + rh + 2); g.lineTo(W / 2, ry + rh - 8 * s); g.closePath(); g.fill();
+  // what came out, and the button
+  const by = ry + rh + 8 * s, bw2 = Math.min(250 * s, w * 0.36), sbh = Math.min(42 * s, (backY - by) * 0.2), all = skinsOwned() >= order.length;
+  UI.button(g, 'crSpin', spin ? 'SPINNING...' : (all ? 'YOU OWN THEM ALL' : 'SPIN'), tx, by, bw2, sbh, function () { Crate.buy(); },
+    { center: !(!spin && !all), accent: '#ffd24a', size: sbh * 0.48, disabled: spin || all || m.gold < c.cost, right: spin || all ? '' : c.cost + ' GOLD', rightCol: m.gold >= c.cost ? '#ffd76a' : '#ff8a8a' });
+  const rx = tx + bw2 + 14 * s, rw = w - bw2 - 14 * s;
+  if (!idle && !spin) {
+    const k = CONFIG.skins[Crate.result];
+    if (Crate.dup) segTxt(g, [['YOU ALREADY OWN ', '#a9b8cf'], [k.name, RARITY_COL[k.rar]], ['.  ' + Crate.back + ' GOLD BACK', '#ffd76a']], rx, by + sbh * 0.42, Math.min(15 * s, sbh * 0.36), rw, 'left');
+    else segTxt(g, [['NEW SKIN: ', '#7dffb0'], [k.name, RARITY_COL[k.rar]], ['  ' + RARITY_NAME[k.rar], RARITY_COL[k.rar]], [Crate.equipped ? '.  YOU ARE WEARING IT' : '.  TAP IT BELOW TO WEAR IT', '#a9b8cf']], rx, by + sbh * 0.42, Math.min(15 * s, sbh * 0.36), rw, 'left');
+  } else if (!spin) fitTxt(g, m.gold < c.cost && !all ? 'Not enough gold. Gold comes from runs, bosses and challenges.' : 'Pay, the reel spins, you keep what it stops on.', rx, by + sbh * 0.42, Math.min(14 * s, sbh * 0.34), rw, F_UI, '#a9b8cf', 'left', '600');
+  segTxt(g, [['COMMON ' + Math.round(c.odds[0] * 100) + '%', RARITY_COL[0]], ['    RARE ' + Math.round(c.odds[1] * 100) + '%', RARITY_COL[1]], ['    EPIC ' + Math.round(c.odds[2] * 100) + '%', RARITY_COL[2]], ['    LEGENDARY ' + Math.round(c.odds[3] * 100) + '%', RARITY_COL[3]],
+    ['    One you already own pays ' + Math.round(c.cost * c.refund) + ' back', '#8fa3c2']], rx, by + sbh * 0.86, Math.min(11.5 * s, sbh * 0.27), rw, 'left');
+  // your skins: tap one you own to wear it
+  const gy = by + sbh + 10 * s, n = order.length + 1, cols = Math.ceil(n / 2), gap = 5 * s, gw = (w - gap * (cols - 1)) / cols, gh = Math.min(92 * s, (backY - gy - 8 * s - gap) / 2);
+  const cur = spin && Crate.equipped ? Crate.prev : mySkin();
+  for (let i = 0; i < n; i++) {
+    const id = i === 0 ? '' : order[i - 1], k = skinOf(id), x = tx + (i % cols) * (gw + gap), y = gy + Math.floor(i / cols) * (gh + gap);
+    const own = !id || (!!m.skins[id] && !(spin && !Crate.dup && id === Crate.result)), on = cur === id;
+    const b = UI.region('sk_' + (id || 'none'), x, y, gw, gh, (function (q, o) { return function () { if (o) equipSkin(q); else Sfx.play('deny'); }; })(id, own), { quiet: !own });
+    g.fillStyle = on ? 'rgba(46,34,16,0.95)' : (own && (b.hover || b.focused) ? 'rgba(28,40,64,0.95)' : 'rgba(12,18,30,0.88)'); rr(g, x, y, gw, gh, 4 * s); g.fill();
+    g.strokeStyle = on ? '#ffd24a' : (own ? 'rgba(80,104,146,0.6)' : 'rgba(50,62,84,0.4)'); g.lineWidth = on ? 2.5 : 1; g.stroke();
+    skinIcon(g, x + gw / 2, y + gh * 0.4, Math.min(gh * 0.2, gw * 0.2), id, opCol, !own);
+    const nm = k ? k.name : 'OPERATOR', col = k ? RARITY_COL[k.rar] : '#e8eef8';
+    g.save(); if (!own) g.globalAlpha = 0.45;
+    fitTxt(g, nm, x + gw / 2, y + gh - 8 * s, Math.min(10.5 * s, gh * 0.15), gw - 6 * s, F_TITLE, col, 'center');
+    g.restore();
+    if (on) txt(g, 'ON', x + gw - 5 * s, y + 12 * s, Math.min(9.5 * s, gh * 0.14), F_TITLE, '#ffd24a', 'right');
+    else if (!own) txt(g, '?', x + gw - 6 * s, y + 13 * s, Math.min(11 * s, gh * 0.16), F_TITLE, '#5f708c', 'right');
+  }
+}
 // ---- CO-OP: open a room, join one, the lobby ----
 const JoinBox = {
   el: null, inp: null,
@@ -7555,44 +8225,69 @@ function drawCoopMenu(g, tx, top, backY, bh, s) {
     leaveBtn('CLOSE THE ROOM');
     return;
   }
-  // the lobby: both connected
-  const host = Net.mode === 1, colW = (w - 16 * s) / 2, y = top + 26 * s, ph = Math.min(150 * s, backY - y - 70 * s);
+  // the lobby: both connected. Each side shows the operator and the gun in full: what it does, its numbers, what it evolves into
+  const host = Net.mode === 1, colW = (w - 16 * s) / 2, y = top + 26 * s;
   spaced(g, 'LOBBY. ROOM ' + (Net.code || '') + (host ? '.  YOU ARE THE HOST' : '.  YOUR PARTNER HOSTS'), tx, top + 14 * s, 12 * s, F_UI, '#9fb3d1', 1.6 * s, 'left', '700');
   if (Net.kind) txt(g, Net.kind === 'SERVER' ? 'LINK: THROUGH A SERVER (SLOWER, IT WORKS)' : Net.kind === 'RELAY' ? 'LINK: THROUGH A RELAY' : 'LINK: DIRECT', W - tx, top + 14 * s, 11 * s, F_UI, Net.kind === 'RELAY' ? '#ffd76a' : '#7dffb0', 'right', 'alphabetic', '700');
-  // you
-  panel(g, tx, y, colW, ph);
+  const rh = Math.min(40 * s, (backY - y) * 0.16), ph = Math.min(270 * s, backY - y - rh - 36 * s), ry = y + ph + 10 * s;
+  const sh = clamp((ph - 130 * s) / 2, 24 * s, 42 * s), fs = Math.min(15 * s, (ph - 28 * s - sh * 2) / 6.4), lh = fs * 1.28;
   const guns = CONFIG.gunOrder.filter(isUnlocked), gi = Math.max(0, guns.indexOf(CONFIG.guns[st.gun] && isUnlocked(st.gun) ? st.gun : 'pistol')), gun = CONFIG.guns[guns[gi]];
   const ops = CONFIG.operatorOrder.filter(isUnlocked), oi = Math.max(0, ops.indexOf(curOperator())), op = CONFIG.operators[ops[oi]];
-  const sh = Math.min(40 * s, (ph - 44 * s) / 2), sx = tx + 10 * s, sw = colW - 20 * s;
-  spaced(g, 'YOU', sx, y + 20 * s, 15 * s, F_TITLE, '#7dffb0', 1.5 * s, 'left');
-  selector(g, 'cOp', sx, y + 28 * s, sw, sh, 'OPERATOR', op.name, '#e8eef8',
+  const gunLines = function (d, x, yy, mw, mine) {         // the same three lines the PLAY screen shows under a gun
+    fitTxt(g, d.pitch, x, yy, fs, mw, F_UI, '#b6c6de', 'left', '600');
+    fitTxt(g, 'Damage ' + d.damage + (d.pellets > 1 ? ' x' + d.pellets : '') + '   ' + d.fireRate.toFixed(1) + ' shots/s   Range ' + d.range, x, yy + lh, fs * 0.95, mw, F_MONO, '#8fa3c2', 'left');
+    segTxt(g, [['Level 5 + ', '#8fa3c2'], [CONFIG.stats[d.evoStat].name, !mine || isUnlocked(d.evoStat) ? '#7dffb0' : '#ffb07a'], [' + Access Card = ', '#8fa3c2'], [d.evo.name, '#ffd24a']], x, yy + lh * 2, fs, mw, 'left');
+  };
+  // you
+  panel(g, tx, y, colW, ph);
+  const sx = tx + 10 * s, sw = colW - 20 * s;
+  spaced(g, 'YOU', sx, y + 19 * s, 15 * s, F_TITLE, '#7dffb0', 1.5 * s, 'left');
+  if (mySkin()) txt(g, 'SKIN: ' + CONFIG.skins[mySkin()].name, tx + colW - 10 * s, y + 19 * s, 11 * s, F_TITLE, RARITY_COL[CONFIG.skins[mySkin()].rar], 'right');
+  let yy = y + 26 * s;
+  selector(g, 'cOp', sx, yy, sw, sh, 'OPERATOR ' + (oi + 1) + '/' + ops.length, op.name, '#e8eef8',
     function () { st.operator = ops[(oi + ops.length - 1) % ops.length]; Save.write(); Net.sendProfile(); }, function () { st.operator = ops[(oi + 1) % ops.length]; Save.write(); Net.sendProfile(); }, ops.length > 1, ops.length > 1);
-  selector(g, 'cGun', sx, y + 34 * s + sh, sw, sh, 'GUN', gun.name, '#ffd9b0',
+  yy += sh + lh;
+  fitTxt(g, op.text, sx + 2, yy, fs, sw - 4, F_UI, '#b6c6de', 'left', '600');
+  yy += lh * 0.55;
+  selector(g, 'cGun', sx, yy, sw, sh, 'GUN ' + (gi + 1) + '/' + guns.length, gun.name, '#ffd9b0',
     function () { st.gun = guns[(gi + guns.length - 1) % guns.length]; Save.write(); Net.sendProfile(); }, function () { st.gun = guns[(gi + 1) % guns.length]; Save.write(); Net.sendProfile(); }, guns.length > 1, guns.length > 1);
-  // your partner
-  const px = tx + colW + 16 * s, pop = CONFIG.operators[PEER.op] || CONFIG.operators.scout, pgun = CONFIG.guns[PEER.gun] || CONFIG.guns.pistol;
+  yy += sh + lh;
+  gunLines(gun, sx + 2, yy, sw - 4, true);
+  // your partner: the same facts, read only
+  const px = tx + colW + 16 * s, pop = CONFIG.operators[PEER.op] || CONFIG.operators.scout, pgun = CONFIG.guns[PEER.gun] || CONFIG.guns.pistol, pw2 = colW - 20 * s;
   panel(g, px, y, colW, ph);
-  spaced(g, 'YOUR PARTNER', px + 10 * s, y + 20 * s, 15 * s, F_TITLE, '#7fd0ff', 1.5 * s, 'left');
-  txt(g, PEER.busy ? 'STILL IN A RUN' : (PEER.ready || !host ? (host ? 'READY' : 'HOST') : 'NOT READY YET'), px + colW - 10 * s, y + 20 * s, 12 * s, F_TITLE, PEER.busy ? '#ffd76a' : (PEER.ready || !host ? '#7dffb0' : '#ffb07a'), 'right');
-  g.fillStyle = pop.col[0]; g.fillRect(px + 10 * s, y + 32 * s, 9 * s, 18 * s); g.fillStyle = pop.col[1]; g.fillRect(px + 19 * s, y + 32 * s, 9 * s, 18 * s);
-  fitTxt(g, pop.name, px + 36 * s, y + 47 * s, 18 * s, colW - 46 * s, F_TITLE, '#e8eef8', 'left');
-  fitTxt(g, pop.text, px + 10 * s, y + 66 * s, 11.5 * s, colW - 20 * s, F_UI, '#9fb3d1', 'left', '600');
-  fitTxt(g, pgun.name, px + 10 * s, y + 90 * s, 16 * s, colW - 20 * s, F_TITLE, '#ffd9b0', 'left');
-  fitTxt(g, pgun.pitch, px + 10 * s, y + 106 * s, 11.5 * s, colW - 20 * s, F_UI, '#9fb3d1', 'left', '600');
+  spaced(g, 'YOUR PARTNER', px + 10 * s, y + 19 * s, 15 * s, F_TITLE, '#7fd0ff', 1.5 * s, 'left');
+  txt(g, PEER.busy ? 'STILL IN A RUN' : (PEER.ready || !host ? (host ? 'READY' : 'HOST') : 'NOT READY YET'), px + colW - 10 * s, y + 19 * s, 12 * s, F_TITLE, PEER.busy ? '#ffd76a' : (PEER.ready || !host ? '#7dffb0' : '#ffb07a'), 'right');
+  yy = y + 26 * s;
+  const row = function (label, name, col, swatch) {
+    g.fillStyle = 'rgba(8,12,22,0.7)'; rr(g, px + 10 * s, yy, pw2, sh, 4 * s); g.fill(); g.strokeStyle = 'rgba(80,104,146,0.4)'; g.lineWidth = 1; g.stroke();
+    txt(g, label, px + 18 * s, yy + sh * 0.3, Math.min(9 * s, sh * 0.24), F_UI, '#8fa3c2', 'left', 'alphabetic', '700');
+    if (swatch) { g.fillStyle = swatch[0]; g.fillRect(px + 18 * s, yy + sh * 0.42, 7 * s, sh * 0.42); g.fillStyle = swatch[1]; g.fillRect(px + 25 * s, yy + sh * 0.42, 7 * s, sh * 0.42); }
+    fitTxt(g, name, px + colW / 2, yy + sh * 0.78, sh * 0.44, pw2 - 80 * s, F_TITLE, col, 'center');
+  };
+  row('OPERATOR', pop.name, '#e8eef8', skinCols(PEER.skin, pop.col));
+  yy += sh + lh;
+  fitTxt(g, pop.text, px + 12 * s, yy, fs, pw2 - 4, F_UI, '#b6c6de', 'left', '600');
+  yy += lh * 0.55;
+  row('GUN', pgun.name, '#ffd9b0', null);
+  yy += sh + lh;
+  gunLines(pgun, px + 12 * s, yy, pw2 - 4, false);
   // the run: the host decides
-  const ry = y + ph + 12 * s, rh = Math.min(40 * s, backY - ry - 22 * s), dv = Net.cfg.diff, dd = diffAt(dv), maxD = maxDifficulty();
+  const dv = Net.cfg.diff, dd = diffAt(dv), maxD = maxDifficulty(), c3 = (w - 20 * s) / 3, mo = CONFIG.mapOrder, mi = Math.max(0, mo.indexOf(Net.cfg.map));
   if (host) {
-    selector(g, 'cDiff', tx, ry, colW, rh, 'DIFFICULTY', dd.name, dv === 0 ? '#7dffb0' : (dv === 1 ? '#ffd76a' : '#ff8a8a'),
+    selector(g, 'cDiff', tx, ry, c3, rh, 'DIFFICULTY', dd.name, dv === 0 ? '#7dffb0' : (dv === 1 ? '#ffd76a' : '#ff8a8a'),
       function () { Net.cfg.diff = Math.max(0, dv - 1); Net.sendCfg(); }, function () { Net.cfg.diff = Math.min(maxD, dv + 1); Net.sendCfg(); }, dv > 0, dv < maxD);
     const ri = Math.max(0, RUN_LENGTHS.indexOf(Net.cfg.runMin));
-    selector(g, 'cRun', px, ry, colW, rh, 'BOSS ARRIVES AFTER', Net.cfg.runMin + ' MINUTES', '#e8eef8',
+    selector(g, 'cRun', tx + c3 + 10 * s, ry, c3, rh, 'BOSS ARRIVES AFTER', Net.cfg.runMin + ' MINUTES', '#e8eef8',
       function () { Net.cfg.runMin = RUN_LENGTHS[Math.max(0, ri - 1)]; Net.sendCfg(); }, function () { Net.cfg.runMin = RUN_LENGTHS[Math.min(RUN_LENGTHS.length - 1, ri + 1)]; Net.sendCfg(); }, ri > 0, ri < RUN_LENGTHS.length - 1);
+    selector(g, 'cMap', tx + (c3 + 10 * s) * 2, ry, c3, rh, 'MAP', mapName(Net.cfg.map), '#9fd4ff',
+      function () { Net.cfg.map = mo[(mi + mo.length - 1) % mo.length]; st.map = Net.cfg.map; Save.write(); Net.sendCfg(); }, function () { Net.cfg.map = mo[(mi + 1) % mo.length]; st.map = Net.cfg.map; Save.write(); Net.sendCfg(); }, true, true);
   } else {
     panel(g, tx, ry, w, rh);
-    segTxt(g, [['DIFFICULTY  ', '#8fa3c2'], [dd.name, dv === 0 ? '#7dffb0' : (dv === 1 ? '#ffd76a' : '#ff8a8a')], ['      BOSS ARRIVES AFTER  ', '#8fa3c2'], [Net.cfg.runMin + ' MINUTES', '#e8eef8'], ['      (the host picks these)', '#5f708c']], W / 2, ry + rh * 0.64, rh * 0.36, w - 20 * s, 'center');
+    segTxt(g, [['DIFFICULTY  ', '#8fa3c2'], [dd.name, dv === 0 ? '#7dffb0' : (dv === 1 ? '#ffd76a' : '#ff8a8a')], ['     BOSS AFTER  ', '#8fa3c2'], [Net.cfg.runMin + ' MIN', '#e8eef8'], ['     MAP  ', '#8fa3c2'], [mapName(Net.cfg.map), '#9fd4ff'], ['     (the host picks these)', '#5f708c']], W / 2, ry + rh * 0.64, rh * 0.36, w - 20 * s, 'center');
   }
   fitTxt(g, 'Two players: zombie health x' + (dd.hp * CONFIG.coop.hp).toFixed(1) + ', ' + Math.round(CONFIG.coop.spawn * 100 - 100) + '% more of them, bosses about twice as tough. Gold x' + dd.gold.toFixed(1) + ' each.' + (Net.note ? '   ' + Net.note : ''),
-    tx + 2, ry + rh + 14 * s, 11.5 * s, w, F_UI, '#9fb3d1', 'left', '600');
+    tx + 2, ry + rh + 13 * s, 11.5 * s, w, F_UI, '#9fb3d1', 'left', '600');
   if (host) UI.button(g, 'coGo', PEER.ready ? 'DEPLOY' : 'WAITING FOR PARTNER', W - tx - 280 * s, backY - 2 * s, 280 * s, bh + 2 * s, function () { Net.start(); }, { center: true, accent: '#7dffb0', disabled: !PEER.ready, size: bh * 0.44 });
   else UI.button(g, 'coReady', Net.ready ? 'READY. WAITING FOR THE HOST' : 'I AM READY', W - tx - 320 * s, backY - 2 * s, 320 * s, bh + 2 * s, function () { Net.setReady(!Net.ready); }, { center: true, accent: '#7dffb0', size: bh * 0.44 });
   leaveBtn('LEAVE THE ROOM');
@@ -7648,9 +8343,9 @@ function drawPause(g) {
   for (let i = 0; i < own.length; i++) {
     const id = own[i], w = weaponCfg(id), evo = !!P.evo[id], lv = weaponLevel(id), ready = evoReady(id), mx = weaponMax(id), has = (P.stats[w.evoStat] || 0) > 0;
     fitTxt(g, evo ? w.evo.name : w.name + '  L' + lv, px + 16 * s, ly, Math.min(13 * s, wl * 0.72), pw * 0.36, F_TITLE, evo ? '#ffd24a' : (i === 0 ? '#ffb97a' : '#9fd4ff'), 'left');
-    // green = you have that part, grey = still missing
-    segTxt(g, evo ? [['EVOLVED', '#ffd24a']] : [['L' + lv + '/' + mx, lv >= mx ? '#7dffb0' : '#8fa3c2'], ['  +  ', '#5f708c'], [CONFIG.stats[w.evoStat].name, has ? '#7dffb0' : '#8fa3c2'], ['  +  ', '#5f708c'],
-      ['ACCESS CARD', ready ? '#ffd24a' : '#8fa3c2'], ['  =  ' + w.evo.name, ready ? '#ffd24a' : '#b9a36a']], px + pw - 16 * s, ly, Math.min(11 * s, wl * 0.6), pw * 0.58, 'right');
+    // the same words as on the cards and in the corner of the screen
+    segTxt(g, evo ? [['EVOLVED', '#ffd24a']] : (ready ? [['READY. THE NEXT ACCESS CARD MAKES IT ', '#7dffb0'], [w.evo.name, '#ffd24a']]
+      : [[has ? 'HAS ' : 'NEEDS ', '#8fa3c2'], [CONFIG.stats[w.evoStat].name, has ? '#7dffb0' : '#ffb07a'], [lv >= mx ? '' : '  AND LEVEL ' + mx, '#8fa3c2'], ['  TO BECOME ' + w.evo.name, '#b9a36a']]), px + pw - 16 * s, ly, Math.min(11 * s, wl * 0.6), pw * 0.58, 'right');
     ly += wl;
   }
   const augs = Object.keys(P.perks);
@@ -7773,32 +8468,19 @@ function drawCards(g) {
         for (let q = 0; q < wl.length; q++) { txt(g, wl[q], x + cw / 2, ly, 13.5 * s, F_UI, '#ff5a5a', 'center', 'alphabetic', '700'); ly += 18 * s; }
       }
     }
-    // the footer: what this card means for evolutions and for the rest of your build
+    // the footer: ONE line, and only when it changes the choice.
+    // A weapon names the one stat it needs ("its partner"), green once you carry it. A stat says so when a weapon of yours is waiting for it.
     const foot = [];
     if (p.evo) {
       const e = p.evo;
       if (e.done) foot.push([['EVOLVED: ' + e.name, '#ffd24a']]);
-      else {
-        foot.push([['EVOLVES INTO ', '#b9a36a'], [e.name, '#ffd24a']]);
-        foot.push([['LEVEL 5', e.atMax ? '#7dffb0' : '#8fa3c2'], ['  +  ', '#5f708c'], [e.stat + (e.locked ? ' (LOCKED)' : ''), e.hasStat ? '#7dffb0' : (e.locked ? '#ff9a7a' : '#8fa3c2')], ['  +  ', '#5f708c'], ['ACCESS CARD', '#8fa3c2']]);
-      }
+      else if (e.atMax && e.hasStat) foot.push([['READY. THE NEXT ACCESS CARD MAKES IT ', '#7dffb0'], [e.name, '#ffd24a']]);
+      else foot.push([['WITH ', '#8fa3c2'], [e.stat + (e.locked ? ' (LOCKED)' : ''), e.hasStat ? '#7dffb0' : (e.locked ? '#ff9a7a' : '#ffb07a')], [' IT BECOMES ', '#8fa3c2'], [e.name, '#ffd24a']]);
     } else if (p.kind === 'stat') {
       const bz = p.boosts, ef = p.evoFor;
-      if (bz.all) foot.push([['WORKS ON EVERY WEAPON YOU CARRY', '#7dffb0']]);
-      else if (bz.you) foot.push([['CHANGES YOU, NOT YOUR WEAPONS IN GENERAL', '#8fa3c2']]);
-      else if (!bz.yes.length) foot.push([['NOTHING YOU CARRY USES IT YET', '#ff9a7a']]);
-      else { foot.push([['WORKS ON: ' + bz.yes.join(', '), '#7dffb0']]); if (bz.no.length) foot.push([['DOES NOTHING FOR: ' + bz.no.join(', '), '#8fa3c2']]); }
-      if (!ef) foot.push([['EVOLVES NOTHING', '#5f708c']]);
-      else if (ef.owned && ef.done) foot.push([['YOUR ' + ef.weapon + ' IS ALREADY EVOLVED', '#8fa3c2']]);
-      else if (ef.owned) foot.push([['EVOLVES YOUR ' + ef.weapon + ' INTO ', '#b9a36a'], [ef.evoName, '#ffd24a']]);
-      else foot.push([['WOULD EVOLVE THE ' + ef.weapon + (ef.isGun ? ' (NOT YOUR GUN)' : ' (YOU DO NOT CARRY IT)'), '#8fa3c2']]);
-    }
-    if (short && foot.length > 1 && !(p.evo && !p.evo.done)) {
-      // one line: the one that changes the decision (a warning, or what it evolves).
-      // A weapon card keeps both of its lines: what it evolves into AND what it needs (level 5 + which stat + an Access Card)
-      let pick = 0;
-      for (let k = 0; k < foot.length; k++) { const t0 = foot[k][0][0]; if (/^NOTHING YOU CARRY|^EVOLVES YOUR|^EVOLVES INTO/.test(t0)) { pick = k; break; } }
-      foot.splice(0, foot.length, foot[pick]);
+      if (ef && ef.owned && !ef.done) foot.push([['NEEDED TO TURN YOUR ' + ef.weapon + ' INTO ', '#b9a36a'], [ef.evoName, '#ffd24a']]);
+      else if (!bz.all && !bz.you && !bz.yes.length) foot.push([['NOTHING YOU CARRY USES IT YET', '#ff9a7a']]);
+      else if (!bz.all && !bz.you && bz.no.length) foot.push([['WORKS ON: ' + bz.yes.join(', '), '#7dffb0']]);
     }
     const fl = 15 * s, sepY = cy + ch - 40 * s - (foot.length ? foot.length * fl + 8 * s : 0);
     g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(x + pd, sepY, cw - pd * 2, 1);
@@ -8123,7 +8805,7 @@ function drawZombies(g, vl, vr, vt, vb, sc, ox, oy) {
   for (let i = 0; i < n; i++) {
     const z = zVis[i], d = z.r * 2.7;
     g.drawImage(sh, z.x + 3 - d / 2, z.y + 4 - d / 2, d, d);
-    if (z.elite) { const e = z.r * 4.2; g.globalAlpha = 0.5 + 0.2 * Math.sin(G.time * 6 + z.phase); g.drawImage(Sprites.red, z.x - e / 2, z.y - e / 2, e, e); g.globalAlpha = 1; }   // elites burn red
+    if (z.elite || (z.boss && (z.bs & 2))) { const e = z.r * 4.2; g.globalAlpha = 0.5 + 0.2 * Math.sin(G.time * 6 + z.phase); g.drawImage(Sprites.red, z.x - e / 2, z.y - e / 2, e, e); g.globalAlpha = 1; }   // elites burn red
   }
   const F = ZSPR.frames, inv = 1 / ZSPR.scale;
   for (let i = 0; i < n; i++) {
@@ -8142,6 +8824,19 @@ function drawZombies(g, vl, vr, vt, vb, sc, ox, oy) {
   g.setTransform(sc, 0, 0, sc, ox, oy);
   for (let i = 0; i < n; i++) if (zVis[i].type === ZT_MUTANT) drawMutant(g, zVis[i], zVis[i].flash > 0);   // giant mutants are drawn one by one
 }
+// How each boss looks. pal: body and arms. wide / long: the shape of the body. reach, arm, fist: the arms.
+const BOSS_LOOK = {
+  none:      { pal: ['#5c6d3f', '#6f8148'], wide: 1,    long: 1,    reach: 1,    arm: 1,    fist: 1,   spot: 'rgba(160,180,90,0.5)',  spike: '#2b3418', spikeLen: 1,   head: '#7d8f52', eye: '#ff4a3a' },
+  brute:     { pal: ['#5c6d3f', '#6f8148'], wide: 1.08, long: 1.04, reach: 1,    arm: 1.3,  fist: 1.5, spot: 'rgba(160,180,90,0.5)',  spike: '#2b3418', spikeLen: 1,   head: '#7d8f52', eye: '#ff4a3a' },
+  spitter:   { pal: ['#5f8a26', '#86b838'], wide: 1.1,  long: 0.96, reach: 0.85, arm: 0.8,  fist: 0.8, spot: 'rgba(60,90,20,0.6)',    spike: '#24380e', spikeLen: 0.6, head: '#9cc84a', eye: '#f4ff7a', sacs: true },
+  bloat:     { pal: ['#6a4a7a', '#86609a'], wide: 1.2,  long: 1.12, reach: 0.8,  arm: 0.9,  fist: 0.9, spot: 'rgba(200,150,220,0.45)', spike: '#33203c', spikeLen: 0.5, head: '#9a78ac', eye: '#ffd24a' },
+  bloatling: { pal: ['#7a5a8a', '#9670aa'], wide: 1.2,  long: 1.12, reach: 0.8,  arm: 0.9,  fist: 0.9, spot: 'rgba(200,150,220,0.45)', spike: '#33203c', spikeLen: 0.5, head: '#a888ba', eye: '#ffd24a' },
+  twins:     { pal: ['#7a3b34', '#99503f'], wide: 0.95, long: 1,    reach: 1.05, arm: 1.1,  fist: 1.2, spot: 'rgba(200,120,90,0.5)',  spike: '#3a1410', spikeLen: 1.2, head: '#a85a48', eye: '#ffe08a' },
+  twins2:    { pal: ['#34507a', '#40689a'], wide: 0.95, long: 1,    reach: 1.05, arm: 1.1,  fist: 1.2, spot: 'rgba(110,150,210,0.5)', spike: '#101e3a', spikeLen: 1.2, head: '#4c78aa', eye: '#ffe08a' },
+  stalker:   { pal: ['#23262e', '#3a3f4c'], wide: 0.74, long: 0.9,  reach: 1.35, arm: 0.6,  fist: 0.6, spot: 'rgba(90,100,120,0.5)',  spike: '#0c0e12', spikeLen: 1.6, head: '#3a3f4c', eye: '#5ad8ff', claws: true },
+  howler:    { pal: ['#b9b3a4', '#d6d0c0'], wide: 0.86, long: 0.94, reach: 0.9,  arm: 0.7,  fist: 0.7, spot: 'rgba(120,110,100,0.45)', spike: '#5a5448', spikeLen: 2,   head: '#e6e0d0', eye: '#ffffff', mouth: true },
+  final:     { pal: ['#5a2226', '#7a2f33'], wide: 1.05, long: 1.05, reach: 1.1,  arm: 1.25, fist: 1.4, spot: 'rgba(200,90,80,0.5)',   spike: '#1c0608', spikeLen: 1.8, head: '#8a3a3c', eye: '#ffd24a', mouth: true }
+};
 function drawMutant(g, z, flash) {
   const cfg = CONFIG.zombies.mutant, r = z.r, c = Math.cos(z.face), s = Math.sin(z.face);
   const wind = z.st === 1, tell = wind ? 1 - clamp(z.stT / cfg.chargeWindup, 0, 1) : 0;
@@ -8154,33 +8849,56 @@ function drawMutant(g, z, flash) {
   }
   const jx = wind ? (Math.random() - 0.5) * 4 * tell : 0, jy = wind ? (Math.random() - 0.5) * 4 * tell : 0;
   const red = wind && Math.sin(G.time * 40) > 0;
-  const bk = z.bossKind, pal = bk === 'spitter' ? ['#6f8f2a', '#8fb33a'] : (bk === 'bloat' ? ['#6a4a7a', '#86609a'] : (bk === 'final' ? ['#5a2226', '#7a2f33'] : ['#5c6d3f', '#6f8148']));
+  // every boss has its own colours and its own body, so you know what is coming before it does anything
+  const bk = z.bossKind, L = BOSS_LOOK[bk] || BOSS_LOOK.none, pal = L.pal;
   const body = flash ? '#ffffff' : (red ? '#b8563c' : pal[0]), arm = flash ? '#ffffff' : (red ? '#c96a4a' : pal[1]), line = '#141a0c';
+  const air = z.leapT > 0 ? Math.sin(Math.PI * clamp(1 - z.leapT / CONFIG.leap.time, 0, 1)) : 0;
   g.save(); g.translate(z.x + jx, z.y + jy);
-  g.fillStyle = 'rgba(0,0,0,0.4)'; g.beginPath(); g.ellipse(6, 8, r * 1.05, r * 1.05, 0, 0, TAU); g.fill();
+  g.fillStyle = 'rgba(0,0,0,' + (0.4 - 0.2 * air).toFixed(2) + ')'; g.beginPath(); g.ellipse(6 + air * 10, 8 + air * 16, r * 1.05, r * 1.05, 0, 0, TAU); g.fill();
+  if (air > 0) g.scale(1 + 0.45 * air, 1 + 0.45 * air);          // in the air: bigger, as if closer to you
   g.rotate(z.face);
-  const sw = Math.sin(z.anim) * 0.25, reach = z.st === 2 ? 1.5 : 1.2;
-  g.strokeStyle = arm; g.lineCap = 'round'; g.lineWidth = r * 0.42; g.beginPath();
+  const sw = Math.sin(z.anim) * 0.25, reach = (z.st === 2 ? 1.5 : 1.2) * L.reach, bw = r * 0.84 * L.wide * (bk === 'bloat' || bk === 'bloatling' ? 1 + 0.05 * Math.sin(G.time * 5 + z.phase) : 1);
+  g.strokeStyle = arm; g.lineCap = 'round'; g.lineWidth = r * 0.42 * L.arm; g.beginPath();
   g.moveTo(0, r * 0.72); g.lineTo(r * (reach + sw), r * 0.5); g.moveTo(0, -r * 0.72); g.lineTo(r * (reach - sw), -r * 0.5); g.stroke();
-  g.fillStyle = arm; g.beginPath(); g.arc(r * (reach + sw), r * 0.5, r * 0.3, 0, TAU); g.arc(r * (reach - sw), -r * 0.5, r * 0.3, 0, TAU); g.fill();
-  g.fillStyle = body; g.strokeStyle = line; g.lineWidth = 2.5; g.beginPath(); g.ellipse(0, 0, r * 0.84, r, 0, 0, TAU); g.fill(); g.stroke();
+  g.fillStyle = arm; g.beginPath(); g.arc(r * (reach + sw), r * 0.5, r * 0.3 * L.fist, 0, TAU); g.arc(r * (reach - sw), -r * 0.5, r * 0.3 * L.fist, 0, TAU); g.fill();
+  if (L.claws && !flash) {              // THE STALKER: long claws
+    g.strokeStyle = '#cfe9ff'; g.lineWidth = 2; g.beginPath();
+    for (let q = -1; q <= 1; q++) { g.moveTo(r * (reach + sw), r * 0.5 + q * 4); g.lineTo(r * (reach + sw) + r * 0.5, r * 0.5 + q * 7); g.moveTo(r * (reach - sw), -r * 0.5 + q * 4); g.lineTo(r * (reach - sw) + r * 0.5, -r * 0.5 + q * 7); }
+    g.stroke();
+  }
+  g.fillStyle = body; g.strokeStyle = line; g.lineWidth = 2.5; g.beginPath(); g.ellipse(0, 0, bw, r * L.long, 0, 0, TAU); g.fill(); g.stroke();
   if (!flash) {
-    g.fillStyle = 'rgba(160,180,90,0.5)';
+    g.fillStyle = L.spot;
     g.beginPath(); g.arc(-r * 0.3, r * 0.4, r * 0.2, 0, TAU); g.arc(-r * 0.15, -r * 0.5, r * 0.26, 0, TAU); g.arc(-r * 0.5, -r * 0.05, r * 0.16, 0, TAU); g.fill();
-    g.fillStyle = '#2b3418'; g.beginPath();
-    for (let k = -2; k <= 2; k++) { g.moveTo(-r * 0.82, k * r * 0.22 - r * 0.08); g.lineTo(-r * 1.06, k * r * 0.22); g.lineTo(-r * 0.82, k * r * 0.22 + r * 0.08); }
+    if (L.sacs) {                       // ACID MOTHER: glowing sacs on her back
+      const pu = 0.55 + 0.45 * Math.sin(G.time * 4 + z.phase);
+      g.fillStyle = 'rgba(190,255,90,' + (0.5 + 0.4 * pu).toFixed(2) + ')';
+      g.beginPath(); g.arc(-r * 0.42, r * 0.3, r * 0.17, 0, TAU); g.arc(-r * 0.5, -r * 0.28, r * 0.2, 0, TAU); g.arc(-r * 0.12, r * 0.02, r * 0.15, 0, TAU); g.fill();
+    }
+    g.fillStyle = L.spike; g.beginPath();
+    for (let k = -2; k <= 2; k++) { g.moveTo(-bw * 0.98, k * r * 0.22 - r * 0.08); g.lineTo(-bw * 0.98 - r * 0.24 * L.spikeLen, k * r * 0.22); g.lineTo(-bw * 0.98, k * r * 0.22 + r * 0.08); }
     g.fill();
   }
-  g.fillStyle = flash ? '#ffffff' : '#7d8f52'; g.beginPath(); g.arc(r * 0.42, 0, r * 0.4, 0, TAU); g.fill(); g.stroke();
-  g.fillStyle = '#ff4a3a'; g.beginPath(); g.arc(r * 0.62, r * 0.15, r * 0.07, 0, TAU); g.arc(r * 0.62, -r * 0.15, r * 0.07, 0, TAU); g.fill();
+  g.fillStyle = flash ? '#ffffff' : L.head; g.beginPath(); g.arc(r * 0.42, 0, r * 0.4, 0, TAU); g.fill(); g.stroke();
+  if (L.mouth && !flash) { g.fillStyle = '#1a0608'; g.beginPath(); g.ellipse(r * 0.6, 0, r * 0.13, r * 0.2 + r * 0.06 * Math.sin(G.time * 9), 0, 0, TAU); g.fill(); }   // THE HOWLER: always screaming
+  g.fillStyle = L.eye; g.beginPath(); g.arc(r * 0.62, r * 0.15, r * 0.07, 0, TAU); g.arc(r * 0.62, -r * 0.15, r * 0.07, 0, TAU); g.fill();
   g.restore();
 }
-
 function drawPlayer(g) {
   const r = CONFIG.player.radius;
   if (!P.alive) {
     g.fillStyle = 'rgba(180,170,150,0.7)'; g.beginPath(); g.ellipse(P.x, P.y, r * 1.2, r * 0.8, P.aim + 1, 0, TAU); g.fill();
     return;
+  }
+  const skin = skinOf(P.skin);
+  if (skin && skin.glow) {              // EPIC and LEGENDARY skins glow on the ground; LEGENDARY ones carry a turning ring
+    const gr = g.createRadialGradient(P.x, P.y, 2, P.x, P.y, r * 2.6);
+    gr.addColorStop(0, 'rgba(' + skin.glow + ',0.34)'); gr.addColorStop(1, 'rgba(' + skin.glow + ',0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(P.x, P.y, r * 2.6, 0, TAU); g.fill();
+    if (skin.ring) {
+      g.strokeStyle = 'rgba(' + skin.glow + ',0.8)'; g.lineWidth = 2;
+      for (let q = 0; q < 3; q++) { const a = G.time * 2.2 + q * TAU / 3; g.beginPath(); g.arc(P.x, P.y, r * 1.55, a, a + 1.1); g.stroke(); }
+    }
   }
   g.save();
   if (P.invuln > 0 && Math.floor(G.time * 22) % 2 === 0) g.globalAlpha = 0.3;   // hit flicker
@@ -8189,14 +8907,14 @@ function drawPlayer(g) {
   const w = CONFIG.guns[P.gun] || CONFIG.guns.pistol, rec = P.recoil * 3.5, st = P.moving ? Math.sin(P.walkT) : 0;
   g.fillStyle = '#20242c';              // boots
   g.beginPath(); g.ellipse(st * 5, r * 0.45, 5, 3.4, 0, 0, TAU); g.ellipse(-st * 5, -r * 0.45, 5, 3.4, 0, 0, TAU); g.fill();
-  g.fillStyle = '#c7722a'; rr(g, -r * 1.05, -r * 0.5, r * 0.6, r, 3); g.fill();   // backpack
+  g.fillStyle = skin ? skin.pack : '#c7722a'; rr(g, -r * 1.05, -r * 0.5, r * 0.6, r, 3); g.fill();   // backpack
   g.strokeStyle = '#161920'; g.lineWidth = 1; g.stroke();
   const gl = w.gun + 6, big = P.gun === 'hmg' || P.gun === 'shotgun' || P.gun === 'launcher';
   g.fillStyle = '#12151b'; g.fillRect(r * 0.5 - rec, -(big ? 3.5 : 2.5), gl, big ? 7 : 5);   // gun
   g.fillStyle = '#3d4654'; g.fillRect(r * 0.5 - rec, -(big ? 3.5 : 2.5), gl, 1.5);
   g.strokeStyle = '#dcd5c2'; g.lineCap = 'round'; g.lineWidth = 4.4; g.beginPath();           // arms
   g.moveTo(0, r * 0.72); g.lineTo(r * 0.95 - rec, 2.5); g.moveTo(0, -r * 0.72); g.lineTo(r * 0.7 - rec, -2); g.stroke();
-  const oc = opCfg().col;
+  const oc = skin ? skin.col : opCfg().col;
   g.fillStyle = oc[0]; g.strokeStyle = '#161920'; g.lineWidth = 1.6;                        // jacket, in your operator's colours
   g.beginPath(); g.ellipse(0, 0, r * 0.78, r * 1.04, 0, 0, TAU); g.fill(); g.stroke();
   g.fillStyle = '#f1cfa5'; g.beginPath(); g.arc(r * 0.14, 0, r * 0.52, 0, TAU); g.fill(); g.stroke();   // head
@@ -8363,6 +9081,7 @@ function drawCoop(g) {
     if (PEER.choosing) { g.strokeStyle = 'rgba(127,208,255,' + (0.5 + 0.3 * Math.sin(G.time * 6)).toFixed(3) + ')'; g.lineWidth = 2; g.beginPath(); g.arc(PEER.x, PEER.y, r + 8, 0, TAU); g.stroke(); }
   }
 }
+const OUTER_ROOFS = { n: 'roof', s: 'roof', w: 'roof', e: 'roof' };
 function renderWorld(g) {
   const m = G.map, cw = canvas.width, ch = canvas.height;
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -8380,6 +9099,19 @@ function renderWorld(g) {
   const mcx = Math.ceil(m.pw / CHUNK_PX) - 1, mcy = Math.ceil(m.ph / CHUNK_PX) - 1;
   const cx0 = clamp(Math.floor(vl / CHUNK_PX), 0, mcx), cx1 = clamp(Math.floor(vr / CHUNK_PX), 0, mcx);
   const cy0 = clamp(Math.floor(vt / CHUNK_PX), 0, mcy), cy1 = clamp(Math.floor(vb / CHUNK_PX), 0, mcy);
+  // beyond the border: more city (or water), under the real map
+  const beyond = vl < 0 || vt < 0 || vr > m.pw || vb > m.ph;
+  if (beyond) {
+    const oc = m.outer || OUTER_ROOFS;
+    const ax0 = Math.floor(vl / CHUNK_PX), ax1 = Math.floor(vr / CHUNK_PX), ay0 = Math.floor(vt / CHUNK_PX), ay1 = Math.floor(vb / CHUNK_PX);
+    for (let cy = ay0; cy <= ay1; cy++) for (let cx = ax0; cx <= ax1; cx++) {
+      if (cx >= 0 && cy >= 0 && (cx + 1) * CHUNK_PX <= m.pw && (cy + 1) * CHUNK_PX <= m.ph) continue;
+      const style = cy < 0 ? oc.n : ((cy + 1) * CHUNK_PX > m.ph ? oc.s : (cx < 0 ? oc.w : oc.e));
+      const X0 = Math.round(cx * CHUNK_PX * sc) + ox, X1 = Math.round((cx + 1) * CHUNK_PX * sc) + ox;
+      const Y0 = Math.round(cy * CHUNK_PX * sc) + oy, Y1 = Math.round((cy + 1) * CHUNK_PX * sc) + oy;
+      g.drawImage(getOuter(m, style), X0, Y0, X1 - X0, Y1 - Y0);
+    }
+  }
   let fresh = 0;
   for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
     if (!m.chunks[cx + cy * 64]) fresh++;
@@ -8395,6 +9127,16 @@ function renderWorld(g) {
     }
   }
   g.setTransform(sc, 0, 0, sc, ox, oy);
+  if (beyond) {                         // ...sinking into the dark, so the border of the map still reads as the border
+    const F = 380, a0 = 'rgba(3,5,10,0.42)', a1 = 'rgba(3,5,10,0.96)';
+    const fade = function (x0, y0, x1, y1, gx0, gy0, gx1, gy1) {
+      if (x1 <= vl || x0 >= vr || y1 <= vt || y0 >= vb) return;
+      const gr = g.createLinearGradient(gx0, gy0, gx1, gy1); gr.addColorStop(0, a0); gr.addColorStop(1, a1);
+      g.fillStyle = gr; g.fillRect(Math.max(x0, vl), Math.max(y0, vt), Math.min(x1, vr) - Math.max(x0, vl), Math.min(y1, vb) - Math.max(y0, vt));
+    };
+    fade(-1e5, -1e5, 0, 1e5, 0, 0, -F, 0); fade(m.pw, -1e5, 1e5, 1e5, m.pw, 0, m.pw + F, 0);
+    fade(0, -1e5, m.pw, 0, 0, 0, 0, -F); fade(0, m.ph, m.pw, 1e5, 0, m.ph, 0, m.ph + F);
+  }
   // ground layer
   const zs = chunkScaleNow();
   if (ZSPR.scale !== zs) initZombieSprites(zs);          // sprites match the screen scale (rebuilt after a resize)
@@ -8435,9 +9177,17 @@ function renderWorld(g) {
     g.strokeStyle = '#5a6a86'; g.lineWidth = 1.5; g.stroke();
     g.fillStyle = mn.arm > 0 ? '#6b7890' : (Math.sin(G.time * 9 + i) > 0 ? '#ff5a5a' : '#7a2020'); g.fillRect(mn.x - 1.5, mn.y - 1.5, 3, 3);
   }
-  // boss blasts: the ring fills up, then it goes off. Be outside it.
+  // boss blasts: the red fills up, then it goes off. A circle: be outside it. A ring: the green circle in the middle is safe.
   for (let i = 0; i < novas.count; i++) {
     const nv = novas.items[i], k = clamp(nv.t / nv.T, 0, 1);
+    if (nv.ri > 0) {
+      g.fillStyle = 'rgba(255,60,50,' + (0.09 + 0.14 * k).toFixed(3) + ')'; g.beginPath(); g.arc(nv.x, nv.y, nv.r, 0, TAU); g.arc(nv.x, nv.y, nv.ri, 0, TAU, true); g.fill();
+      g.fillStyle = 'rgba(255,90,70,' + (0.14 + 0.2 * k).toFixed(3) + ')'; g.beginPath(); g.arc(nv.x, nv.y, nv.ri + (nv.r - nv.ri) * k, 0, TAU); g.arc(nv.x, nv.y, nv.ri, 0, TAU, true); g.fill();
+      g.strokeStyle = 'rgba(255,120,100,' + (0.5 + 0.5 * k).toFixed(3) + ')'; g.lineWidth = 3; g.beginPath(); g.arc(nv.x, nv.y, nv.r, 0, TAU); g.stroke();
+      g.fillStyle = 'rgba(125,255,176,' + (0.08 + 0.06 * Math.sin(G.time * 9)).toFixed(3) + ')'; g.beginPath(); g.arc(nv.x, nv.y, nv.ri, 0, TAU); g.fill();
+      g.strokeStyle = 'rgba(125,255,176,0.9)'; g.lineWidth = 3; g.setLineDash([10, 7]); g.beginPath(); g.arc(nv.x, nv.y, nv.ri, 0, TAU); g.stroke(); g.setLineDash([]);
+      continue;
+    }
     g.fillStyle = 'rgba(255,60,50,' + (0.10 + 0.16 * k).toFixed(3) + ')'; g.beginPath(); g.arc(nv.x, nv.y, nv.r, 0, TAU); g.fill();
     g.fillStyle = 'rgba(255,90,70,' + (0.16 + 0.2 * k).toFixed(3) + ')'; g.beginPath(); g.arc(nv.x, nv.y, nv.r * k, 0, TAU); g.fill();
     g.strokeStyle = 'rgba(255,120,100,' + (0.5 + 0.5 * k).toFixed(3) + ')'; g.lineWidth = 3; g.beginPath(); g.arc(nv.x, nv.y, nv.r, 0, TAU); g.stroke();
@@ -8787,7 +9537,7 @@ window.__LL = {
   ME: ME, Rep: Rep, freshCode: freshCode, Tune: Tune, heal: heal, swarmMult: swarmMult, gridBuild: gridBuild, sweepZombies: sweepZombies, fmtBig: fmtBig, killPlayer: killPlayer, xpForLevelA: xpForLevelA, HOLD_TEXT: HOLD_TEXT, NET_ICE: NET_ICE, updateReplicas: updateReplicas, pauseGame: pauseGame, resumeGame: resumeGame,
   pools: { zombies: zombies, bullets: bullets, particles: particles, casings: casings, decals: decals, corpses: corpses, texts: texts, pickups: pickups, spits: spits, acids: acids, arcs: arcs, orbs: orbs, mines: mines, novas: novas },
   update: update, render: render, frame: frame, startRun: startRun, quitToMenu: quitToMenu, setState: setState,
-  buildCity: buildCity, mapConnected: mapConnected, computeFlow: computeFlow, solidAt: solidAt, solidPx: solidPx,
+  buildCity: buildCity, buildDocks: buildDocks, buildMap: buildMap, mapConnected: mapConnected, computeFlow: computeFlow, solidAt: solidAt, solidPx: solidPx,
   spawnZombie: spawnZombie, hurtPlayer: hurtPlayer, damageZombie: damageZombie, killZombie: killZombie, explode: explode,
   maxHp: maxHp, maxStamina: maxStamina, xpForLevel: xpForLevel, pickSpawnPoint: pickSpawnPoint, hasLOS: hasLOS, pollGamepad: pollGamepad,
   endRun: endRun, bankRun: bankRun, updateCamera: updateCamera, beginPlay: beginPlay, runLen: runLen,
@@ -8796,6 +9546,9 @@ window.__LL = {
   rollCards: rollCards, augmentCards: augmentCards, evolveCards: evolveCards, applyCard: applyCard, chooseCard: chooseCard, dealCards: dealCards, evoReady: evoReady, evoList: evoList,
   gunCard: gunCard, gadgetCard: gadgetCard, statCard: statCard, bonusCard: bonusCard, useAccessCard: useAccessCard, bossKilled: bossKilled, queueBoss: queueBoss,
   checkChallenges: checkChallenges, ctValue: ctValue, buyArmory: buyArmory, armoryCost: armoryCost, refundArmory: refundArmory, isUnlocked: isUnlocked, statRows: statRows,
+  getChunk: getChunk, mapStart: mapStart,
+  miniDef: miniDef, rollMinis: rollMinis, novas: novas, spits: spits, acids: acids,
+  Crate: Crate, equipSkin: equipSkin, mySkin: mySkin, skinsOwned: skinsOwned, pickMap: pickMap, mapName: mapName, camEdge: camEdge, updateCamera: updateCamera,
   spawnPickup: spawnPickup, spawnOrb: spawnOrb, addGold: addGold, spawnNova: spawnNova, spawnCrate: spawnCrate, openCrate: openCrate, perkSummary: perkSummary, Codes: Codes,
   diffAt: diffAt, maxDifficulty: maxDifficulty, evoState: evoState, evoInfo: evoInfo, statBoosts: statBoosts, statEvoFor: statEvoFor, EVO_BY_STAT: EVO_BY_STAT, armoryCostAt: armoryCostAt,
   opCfg: opCfg, opVal: opVal, curOperator: curOperator, critChance: critChance, ascPower: ascPower, ascVital: ascVital, weaponLevel: weaponLevel, resetPlayer: resetPlayer,
