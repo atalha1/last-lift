@@ -441,9 +441,31 @@ const CONFIG = {
   crate: {
     cost: 300,                        // gold for one spin
     odds: [0.60, 0.27, 0.10, 0.03],   // chance of COMMON, RARE, EPIC, LEGENDARY
-    refund: 0.5,                      // a skin you already own pays this share of the cost back
-    spinTime: 3.4                     // seconds the reel runs
+    dupGold: [50, 120, 300, 800],     // a skin you already own pays this back, by rarity (a LEGENDARY copy pays more than the spin cost)
+    tenCost: 2700,                    // ten spins at once: one spin free, and at least one EPIC or better in every ten
+    spinTime: 3.4,                    // seconds the reel runs
+    tenTime: 2.2                      // seconds the ten tiles take to turn over
   },
+  // BLACK MARKET: what else gold buys.
+  // Boosts are for your NEXT run only (solo or co-op), one of each at a time. Tracers are bullet colours, yours for good.
+  boosts: {
+    headstart: { name: 'HEAD START',      cost: 250, text: 'Your gun starts at level 3' },
+    supply:    { name: 'SUPPLY DROP',     cost: 350, text: 'Start with a random gadget at level 2' },
+    medkits:   { name: 'FIELD KIT',       cost: 120, text: '+2 medkits' },
+    deck:      { name: 'MARKED DECK',     cost: 150, text: '+3 redraws' },
+    bounty:    { name: 'BOUNTY CONTRACT', cost: 500, text: 'Kill the boss: this run pays double gold. Fail: the 500 is gone' }
+  },
+  boostOrder: ['headstart', 'supply', 'medkits', 'deck', 'bounty'],
+  tracers: {
+    ice:     { name: 'ICE',      cost: 600,  col: '#9fe8ff' },
+    toxic:   { name: 'TOXIC',    cost: 600,  col: '#9dff4a' },
+    blood:   { name: 'BLOOD',    cost: 900,  col: '#ff3a3a' },
+    violet:  { name: 'VIOLET',   cost: 900,  col: '#c77dff' },
+    gold:    { name: 'GOLD',     cost: 1500, col: '#ffd24a', glow: true },
+    plasma:  { name: 'PLASMA',   cost: 2500, col: '#ff4fd8', glow: true },
+    rainbow: { name: 'RAINBOW',  cost: 5000, col: 'rainbow', glow: true }
+  },
+  tracerOrder: ['ice', 'toxic', 'blood', 'violet', 'gold', 'plasma', 'rainbow'],
 
   // MAPS. RANDOM picks one for every run. In co-op the host picks.
   maps: {
@@ -657,9 +679,9 @@ const Save = {
   ok: true,               // false when the browser refuses to store anything (a local file on some phones)
   data: {
     runs: 0, wins: 0, seenControls: false,
-    settings: { sound: true, ambience: true, shake: 1, fps: false, autoAim: true, difficulty: 0, gun: 'pistol', operator: 'scout', runMin: 15, touchAim: false, map: 'random', skin: '' },
+    settings: { sound: true, ambience: true, shake: 1, fps: false, autoAim: true, difficulty: 0, gun: 'pistol', operator: 'scout', runMin: 15, touchAim: false, map: 'random', skin: '', tracer: '' },
     meta: {
-      gold: 0, up: {}, unlocked: {}, done: {}, skins: {}, maxDiff: 0,
+      gold: 0, up: {}, unlocked: {}, done: {}, skins: {}, tracers: {}, boosts: {}, maxDiff: 0,
       ct: { time: 0, level: 0, kills: 0, elites: 0, minis: 0, crates: 0, evolves: 0, win0: 0, win1: 0, win2: 0, overtime: 0,
             wins: 0, gw_pistol: 0, gw_shotgun: 0, gw_hmg: 0, ow_scout: 0, ow_medic: 0, ow_engineer: 0, ow_tank: 0, ow_gambler: 0, ow_reaper: 0,
             ops: 0, threat: 0, evoRun: 0, lv5: 0, ot5: 0 }
@@ -682,7 +704,7 @@ const Save = {
     if (m && typeof m === 'object') {
       if (num(m.gold)) cur.meta.gold = Math.max(0, Math.floor(m.gold));
       if (m.up && typeof m.up === 'object') for (let i = 0; i < CONFIG.armory.length; i++) { const a = CONFIG.armory[i], v = m.up[a.id]; if (num(v)) cur.meta.up[a.id] = clamp(v | 0, 0, a.max); }
-      ['unlocked', 'done', 'skins'].forEach(function (k) { if (m[k] && typeof m[k] === 'object') for (const key in m[k]) if (m[k][key] === true && key.length < 24) cur.meta[k][key] = true; });
+      ['unlocked', 'done', 'skins', 'tracers', 'boosts'].forEach(function (k) { if (m[k] && typeof m[k] === 'object') for (const key in m[k]) if (m[k][key] === true && key.length < 24) cur.meta[k][key] = true; });
       if (m.ct && typeof m.ct === 'object') for (const key in cur.meta.ct) if (num(m.ct[key])) cur.meta.ct[key] = Math.max(0, m.ct[key]);
       if (num(m.maxDiff)) cur.meta.maxDiff = clamp(m.maxDiff | 0, 0, 999);
     }
@@ -2554,7 +2576,7 @@ function makePlayer() {
     invuln: 0, medkits: 1, fireCd: 0, gun: 'pistol', guns: { pistol: 1 }, burstLeft: 0, burstT: 0,
     kills: 0, level: 1, xp: 0, perks: {}, recoil: 0, walkT: 0, alive: true, secondWindUsed: false, reviveUsed: false, god: false,
     moving: false, flashT: 0, redraws: 3, hasMoved: false,
-    stats: {}, statOrder: [], gadgets: {}, gadgetOrder: [], evo: {}, evoSaid: {}, asc: 0, ascD: 0, ascH: 0, op: 'scout', skin: '',
+    stats: {}, statOrder: [], gadgets: {}, gadgetOrder: [], evo: {}, evoSaid: {}, asc: 0, ascD: 0, ascH: 0, op: 'scout', skin: '', tracer: '',
     gcd: { launcher: 0, tesla: 0, flamer: 0, mines: 0 }, frenzy: 0, shieldCd: 0, droneCd: 0, droneIdx: 0, flameLightT: 0, flameAim: 0, flameOn: false,
     // co-op only: `up` is the partner's Armory, the rest is what their phone last told us
     up: null, active: false, name: '', nx: 0, ny: 0, nvx: 0, nvy: 0, seenT: 0, mhp: 100, firing: false, choosing: false, down: false, rv: 0, onLift: false,
@@ -4761,48 +4783,136 @@ function equipSkin(id) {
 }
 const Crate = {
   t0: -99, reel: [], at: 0, result: '', dup: false, back: 0, said: true, lastTick: -1, prev: '', equipped: false,
-  spinning() { return G.time - this.t0 < CONFIG.crate.spinTime; },
-  hidden() { return this.spinning() ? this.back : 0; },         // gold already paid back for a duplicate, not shown until the reel stops
-  roll() {
+  ten: null,           // the last ten-spin: [{ id, dup, back }]; drawn as ten tiles turning over
+  tenT0: -99,
+  spinning() { return G.time - this.t0 < CONFIG.crate.spinTime || G.time - this.tenT0 < CONFIG.crate.tenTime + 0.3; },
+  hidden() { return this.spinning() ? this.back : 0; },         // gold paid back for duplicates, not shown until the reveal ends
+  rollRar() {
     const c = CONFIG.crate;
-    let r = Math.random(), rar = 0;
-    for (let i = 0; i < c.odds.length; i++) { if (r < c.odds[i]) { rar = i; break; } r -= c.odds[i]; rar = i; }
+    let r = Math.random();
+    for (let i = 0; i < c.odds.length; i++) { if (r < c.odds[i]) return i; r -= c.odds[i]; }
+    return c.odds.length - 1;
+  },
+  pickOf(rar) {
     const list = CONFIG.skinOrder.filter(function (id) { return CONFIG.skins[id].rar === rar; });
     return list.length ? list[(Math.random() * list.length) | 0] : CONFIG.skinOrder[0];
   },
+  roll() { return this.pickOf(this.rollRar()); },
   filler() { return this.roll(); },
+  // one skin into the collection: new, or a copy that pays gold back by its rarity
+  take(id) {
+    const m = Save.data.meta, k = CONFIG.skins[id], dup = !!m.skins[id], back = dup ? CONFIG.crate.dupGold[k.rar] | 0 : 0;
+    if (dup) m.gold += back; else m.skins[id] = true;
+    return { id: id, dup: dup, back: back };
+  },
+  // a new skin is worn at once if it is at least as rare as the one you wear
+  wearBest(list) {
+    let best = null;
+    for (let i = 0; i < list.length; i++) if (!list[i].dup && (!best || CONFIG.skins[list[i].id].rar > CONFIG.skins[best].rar)) best = list[i].id;
+    const cur = skinOf(mySkin());
+    this.prev = mySkin();
+    this.equipped = !!best && (!cur || CONFIG.skins[best].rar >= cur.rar);
+    if (this.equipped) Save.data.settings.skin = best;
+    return best;
+  },
   buy() {
     const m = Save.data.meta, c = CONFIG.crate;
     if (this.spinning()) return;
     if (m.gold < c.cost) { Sfx.play('deny'); return; }
-    const id = this.roll(), dup = !!m.skins[id];
     m.gold -= c.cost;
-    this.back = dup ? Math.round(c.cost * c.refund) : 0;
-    if (dup) m.gold += this.back; else m.skins[id] = true;
-    const cur = skinOf(mySkin());
-    this.prev = mySkin();
-    this.equipped = !dup && (!cur || CONFIG.skins[id].rar >= cur.rar);
-    if (this.equipped) Save.data.settings.skin = id;
+    const r = this.take(this.roll());
+    this.back = r.back; this.ten = null;
+    this.wearBest([r]);
     Save.write();
     // the reel: random skins rolled with the same odds, and the one you got sitting where it will stop
     this.reel = []; this.at = 30;
-    for (let i = 0; i < this.at + 5; i++) this.reel.push(i === this.at ? id : this.filler());
-    this.result = id; this.dup = dup; this.t0 = G.time; this.said = false; this.lastTick = -1;
+    for (let i = 0; i < this.at + 5; i++) this.reel.push(i === this.at ? r.id : this.filler());
+    this.result = r.id; this.dup = r.dup; this.t0 = G.time; this.said = false; this.lastTick = -1;
     Sfx.play('ui');
   },
+  // TEN AT ONCE: no reel, ten tiles turn over. Always at least one EPIC or better.
+  buyTen() {
+    const m = Save.data.meta, c = CONFIG.crate;
+    if (this.spinning()) return;
+    if (m.gold < c.tenCost) { Sfx.play('deny'); return; }
+    m.gold -= c.tenCost;
+    const rars = [];
+    for (let i = 0; i < 10; i++) rars.push(this.rollRar());
+    if (Math.max.apply(null, rars) < 2) rars[(Math.random() * 10) | 0] = Math.random() < 0.8 ? 2 : 3;
+    const out = [];
+    let back = 0;
+    for (let i = 0; i < 10; i++) { const r = this.take(this.pickOf(rars[i])); out.push(r); back += r.back; }
+    this.back = back; this.ten = out; this.wearBest(out);
+    this.result = ''; this.reel = []; this.tenT0 = G.time; this.t0 = -99; this.said = false; this.lastTick = -1;
+    Save.write();
+    Sfx.play('ui');
+  },
+  // how many of the ten tiles have turned over
+  shown() { return this.ten ? clamp(Math.floor((G.time - this.tenT0) / CONFIG.crate.tenTime * 10) + 1, 0, 10) : 0; },
   // where the reel is, in tiles: it starts fast and runs out exactly on the result
   pos() { const k = clamp((G.time - this.t0) / CONFIG.crate.spinTime, 0, 1); return this.at * (1 - Math.pow(1 - k, 4)); },
   tick() {
     if (this.said) return;
-    const p = Math.floor(this.pos() + 0.5);
-    if (p !== this.lastTick) { this.lastTick = p; if (this.spinning()) Sfx.play('ui'); }
+    if (this.ten) {
+      const n = this.shown();
+      if (n !== this.lastTick) { this.lastTick = n; const r = this.ten[n - 1]; if (r) Sfx.play(CONFIG.skins[r.id].rar >= 2 ? 'rare' : 'ui'); }
+    } else {
+      const p = Math.floor(this.pos() + 0.5);
+      if (p !== this.lastTick) { this.lastTick = p; if (this.spinning()) Sfx.play('ui'); }
+    }
     if (!this.spinning()) {
       this.said = true; P.skin = mySkin();
       if (Net.mode) Net.sendProfile();
-      Sfx.play(this.dup ? 'coin' : (CONFIG.skins[this.result].rar >= 2 ? 'rare' : 'levelup'));
+      if (this.ten) Sfx.play('levelup');
+      else Sfx.play(this.dup ? 'coin' : (CONFIG.skins[this.result].rar >= 2 ? 'rare' : 'levelup'));
     }
   }
 };
+
+// ---- BLACK MARKET: run boosts and tracers ----
+function boostReady(id) { return !!Save.data.meta.boosts[id]; }
+function buyBoost(id) {
+  const m = Save.data.meta, b = CONFIG.boosts[id];
+  if (!b || m.boosts[id] || m.gold < b.cost) { Sfx.play('deny'); return; }
+  m.gold -= b.cost; m.boosts[id] = true; Save.write(); Sfx.play('coin');
+}
+function sellBoost(id) {         // changed your mind before the run: full refund
+  const m = Save.data.meta, b = CONFIG.boosts[id];
+  if (!b || !m.boosts[id]) return;
+  m.gold += b.cost; delete m.boosts[id]; Save.write(); Sfx.play('ui');
+}
+// At the start of a run: the boosts you bought are used up, and they shape this run.
+function applyBoosts() {
+  const m = Save.data.meta, used = [];
+  G.bounty = false;
+  for (let i = 0; i < CONFIG.boostOrder.length; i++) {
+    const id = CONFIG.boostOrder[i];
+    if (!m.boosts[id]) continue;
+    if (id === 'headstart') P.guns[P.gun] = Math.max(P.guns[P.gun] || 1, 3);
+    else if (id === 'medkits') P.medkits += 2;
+    else if (id === 'deck') P.redraws += 3;
+    else if (id === 'bounty') G.bounty = true;
+    else if (id === 'supply') {
+      const free = CONFIG.gadgetOrder.filter(function (g) { return isUnlocked(g) && !P.gadgets[g]; });
+      if (free.length && P.gadgetOrder.length < gadgetSlots()) { const g = free[(Math.random() * free.length) | 0]; P.gadgets[g] = 2; P.gadgetOrder.push(g); }
+      else { m.gold += CONFIG.boosts.supply.cost; continue; }      // no room for one: the money comes back
+    }
+    used.push(CONFIG.boosts[id].name);
+    delete m.boosts[id];
+  }
+  if (used.length) { Save.write(); addToast('BOOSTS: ' + used.join(', '), '#ffd76a'); }
+  G.boostsUsed = used;
+}
+function tracerOf(id) { return id && CONFIG.tracers[id] ? CONFIG.tracers[id] : null; }
+function myTracer() { const id = Save.data.settings.tracer; return id && CONFIG.tracers[id] && Save.data.meta.tracers[id] ? id : ''; }
+function buyTracer(id) {
+  const m = Save.data.meta, t = CONFIG.tracers[id];
+  if (!t) return;
+  if (m.tracers[id]) { Save.data.settings.tracer = Save.data.settings.tracer === id ? '' : id; }      // owned: tap to wear, tap again to take off
+  else { if (m.gold < t.cost) { Sfx.play('deny'); return; } m.gold -= t.cost; m.tracers[id] = true; Save.data.settings.tracer = id; Sfx.play('coin'); }
+  Save.write(); P.tracer = myTracer();
+  if (Net.mode) Net.sendProfile();
+}
 
 // ---- bosses ----
 // Boss bounties scale with the length of the Operation, so 5, 10 and 15 minute runs pay the same gold per minute.
@@ -4989,7 +5099,7 @@ function runLen() { return Math.max(60, CONFIG.tune.runMinutes * 60); }
 function resetPlayer() {
   const c = CONFIG.player, st = Save.data.settings;
   P.perks = {}; P.stats = {}; P.statOrder = []; P.gadgets = {}; P.gadgetOrder = []; P.evo = {}; P.evoSaid = {}; P.asc = 0; P.ascD = 0; P.ascH = 0;
-  P.op = curOperator(); P.skin = mySkin();
+  P.op = curOperator(); P.skin = mySkin(); P.tracer = myTracer();
   const sg = opVal('startGadget');
   if (sg && isUnlocked(sg)) { P.gadgets[sg] = 1; P.gadgetOrder.push(sg); }
   let gun = st.gun;
@@ -5042,6 +5152,7 @@ function startRun() {
   G.mapId = coop ? Net.cfg.mapNow : pickMap(st.map, seed); G.lastMap = G.mapId;
   loadMap(buildMap(G.mapId, seed));
   if (coop) Net.resetPeer(); else PEER.active = false;
+  applyBoosts();
   spawnCourtCrowd();
   G.introT = CONFIG.timers.intro;
   Rep.start();
@@ -5058,7 +5169,10 @@ function bankRun(extracted) {
   if (!G.runActive) return 0;
   G.runActive = false;
   const lost = extracted ? 0 : Math.floor(G.goldOT * CONFIG.boss.overtimeLoss);          // Overtime gold is only safe on the lift
-  const m = Save.data.meta, earned = Math.floor((G.gold - lost) * (extracted ? CONFIG.boss.extractBonus : 1));
+  const m = Save.data.meta;
+  let earned = Math.floor((G.gold - lost) * (extracted ? CONFIG.boss.extractBonus : 1));
+  G.bountyPaid = 0;
+  if (G.bounty && G.bossDead) { G.bountyPaid = earned; earned *= 2; }      // BOUNTY CONTRACT: the boss died, the run pays double
   G.lostOT = lost;
   m.gold += earned;
   checkChallenges();           // while the run still counts as live
@@ -5074,7 +5188,7 @@ function endRun(kind) {
   };
   const ct = Save.data.meta.ct;
   res.newBest = Math.floor(G.t) > (ct.time || 0) && !won;
-  res.gold = bankRun(extracted); res.lostOT = G.lostOT || 0;
+  res.gold = bankRun(extracted); res.lostOT = G.lostOT || 0; res.bounty = G.bounty ? (G.bossDead ? G.bountyPaid : -1) : 0;
   res.done = G.doneNow;
   res.coop = Net.run || !!G.lostLink; res.lost = G.lostLink | 0;
   Rep.finish(res); G.endTab = ''; G.statsT = 0;
@@ -5491,7 +5605,7 @@ const RELAY_SERVERS = [
   { url: 'wss://public.cloud.shiftr.io', user: 'public', pass: 'public' },
   { url: 'wss://test.mosquitto.org:8081/mqtt' }
 ];
-const RELAY_ROOT = 'lastlift-v84/';
+const RELAY_ROOT = 'lastlift-v85/';
 function mqttStr(s) { const b = new TextEncoder().encode(s); const o = new Uint8Array(2 + b.length); o[0] = b.length >> 8; o[1] = b.length & 255; o.set(b, 2); return o; }
 function mqttPacket(head, parts) {
   let n = 0; for (let i = 0; i < parts.length; i++) n += parts[i].length;
@@ -5627,7 +5741,7 @@ function relayUnpack(u8, cb) {
 //   CALL BACK. A dead line does not end the run: both phones hold, the guest dials the room again, the host re-sends
 //          the world, play goes on.
 // =====================================================================
-const NET_VERSION = 'v8.4';
+const NET_VERSION = 'v8.5';
 const ROOM_PREFIX = 'lastlift-co-';
 const ROOM_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const ROOM_KEY = 'lastlift.room.v1';
@@ -6183,7 +6297,7 @@ const Net = {
   },
   profile() {
     const st = Save.data.settings;
-    return { op: curOperator(), skin: mySkin(), gun: CONFIG.guns[st.gun] && isUnlocked(st.gun) ? st.gun : 'pistol', up: Save.data.meta.up, maxDiff: maxDifficulty(), ready: this.ready, slot4: isUnlocked('slot4') ? 1 : 0, busy: Game.inRun() ? 1 : 0 };
+    return { op: curOperator(), skin: mySkin(), tracer: myTracer(), gun: CONFIG.guns[st.gun] && isUnlocked(st.gun) ? st.gun : 'pistol', up: Save.data.meta.up, maxDiff: maxDifficulty(), ready: this.ready, slot4: isUnlocked('slot4') ? 1 : 0, busy: Game.inRun() ? 1 : 0 };
   },
   sendProfile() { this.ev(['pf', this.profile()]); },
   sendCfg() { if (this.mode === 1) this.ev(['cf', this.cfg.diff, this.cfg.runMin, this.cfg.map]); },
@@ -6329,6 +6443,7 @@ const Net = {
     PEER.op = CONFIG.operators[p.op] ? p.op : 'scout';
     PEER.gun = CONFIG.guns[p.gun] ? p.gun : 'pistol';
     PEER.skin = typeof p.skin === 'string' && CONFIG.skins[p.skin] ? p.skin : '';
+    PEER.tracer = typeof p.tracer === 'string' && CONFIG.tracers[p.tracer] ? p.tracer : '';
     PEER.up = {};
     if (p.up && typeof p.up === 'object') for (let i = 0; i < CONFIG.armory.length; i++) { const a = CONFIG.armory[i], v = p.up[a.id]; if (typeof v === 'number' && isFinite(v)) PEER.up[a.id] = clamp(v | 0, 0, a.max); }
     PEER.maxDiff = p.maxDiff | 0; PEER.ready = !!p.ready; PEER.slot4 = !!p.slot4; PEER.busy = !!p.busy;
@@ -6769,10 +6884,10 @@ const Net = {
   },
   // The partner as they stand at the start of a run.
   resetPeer() {
-    const pe = PEER, m = G.map, keepUp = pe.up, op = pe.op, gun = pe.gun, skin = pe.skin;
+    const pe = PEER, m = G.map, keepUp = pe.up, op = pe.op, gun = pe.gun, skin = pe.skin, tracer = pe.tracer;
     const fresh = makePlayer();
     for (const k in fresh) pe[k] = fresh[k];
-    pe.up = keepUp || {}; pe.op = op; pe.gun = gun; pe.skin = skin || ''; pe.guns = {}; pe.guns[gun] = 1; pe.name = CONFIG.operators[op].name;
+    pe.up = keepUp || {}; pe.op = op; pe.gun = gun; pe.skin = skin || ''; pe.tracer = tracer || ''; pe.guns = {}; pe.guns[gun] = 1; pe.name = CONFIG.operators[op].name;
     const sg = CONFIG.operators[op].startGadget;
     if (sg) { pe.gadgets[sg] = 1; pe.gadgetOrder.push(sg); }
     pe.active = true; pe.alive = true; pe.hp = 100; pe.mhp = 100; pe.live = false;
@@ -7888,7 +8003,7 @@ function drawMenu(g) {
   goldBadge(g, rightX, 14 * s, s);
   const bw = 310 * s;
   if (G.menu === 'main') {
-    spaced(g, 'V8.4   SURVIVE. KILL THE BOSS. TAKE THE LIFT. ALONE OR WITH A PARTNER.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
+    spaced(g, 'V8.5   SURVIVE. KILL THE BOSS. TAKE THE LIFT. ALONE OR WITH A PARTNER.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
     const by0 = ty + size * 0.16 + 40 * s, gap = 6 * s, bh = Math.min(46 * s, (H - by0 - 38 * s) / 7 - gap);
     let open = 0;
     for (let i = 0; i < CONFIG.armory.length; i++) { const a = CONFIG.armory[i]; if (metaLv(a.id) < a.max && meta.gold >= armoryCost(a)) open++; }
@@ -7897,7 +8012,8 @@ function drawMenu(g) {
     UI.button(g, 'play', 'PLAY', tx, by0, bw, bh, function () { G.menu = 'deploy'; UI.focus = 0; }, { right: diffAt(clamp(st.difficulty | 0, 0, maxDifficulty())).name + '  ' + runMinSetting() + ' MIN', rightCol: '#ffd76a' });
     UI.button(g, 'coop', 'CO-OP', tx, by0 + (bh + gap), bw, bh, function () { G.menu = 'coop'; UI.focus = 0; }, { right: Net.mode ? 'IN A ROOM' : '2 PLAYERS', rightCol: '#7fd0ff' });
     UI.button(g, 'armory', 'ARMORY', tx, by0 + (bh + gap) * 2, bw, bh, function () { G.menu = 'armory'; UI.focus = 0; }, { right: open ? open + ' TO BUY' : '', rightCol: '#7dffb0' });
-    UI.button(g, 'crate', 'LUCKY CRATE', tx, by0 + (bh + gap) * 3, bw, bh, function () { G.menu = 'crate'; UI.focus = 0; }, { right: 'SKINS ' + skinsOwned() + '/' + CONFIG.skinOrder.length, rightCol: '#ffb02e' });
+    let nb = 0; CONFIG.boostOrder.forEach(function (id) { if (boostReady(id)) nb++; });
+    UI.button(g, 'crate', 'SHOP', tx, by0 + (bh + gap) * 3, bw, bh, function () { G.menu = 'crate'; UI.focus = 0; }, { right: nb ? nb + ' BOOST' + (nb > 1 ? 'S' : '') + ' READY' : 'SKINS ' + skinsOwned() + '/' + CONFIG.skinOrder.length, rightCol: nb ? '#7dffb0' : '#ffb02e' });
     UI.button(g, 'chal', 'CHALLENGES', tx, by0 + (bh + gap) * 4, bw, bh, function () { G.menu = 'challenges'; G.chalPage = 0; UI.focus = 0; }, { right: done + '/' + CONFIG.challenges.length });
     UI.button(g, 'guide', 'GUIDE', tx, by0 + (bh + gap) * 5, bw, bh, function () { G.menu = 'guide'; G.guidePage = 0; UI.focus = 0; }, { right: 'HOW IT WORKS', size: bh * 0.5 });
     UI.button(g, 'settings', 'SETTINGS', tx, by0 + (bh + gap) * 6, bw, bh, function () { G.menu = 'settings'; UI.focus = 0; });
@@ -7976,12 +8092,22 @@ function drawMenu(g) {
       UI.button(g, 'dMap', 'MAP', mx0, backY, mw, bh, function () { st.map = mo[(mo.indexOf(mcur) + 1) % mo.length]; Save.write(); }, { size: bh * 0.4, right: mapName(mcur), rightCol: '#9fd4ff' });
       fitTxt(g, mcur === 'random' ? 'A DIFFERENT MAP EVERY RUN. TAP TO PICK ONE' : CONFIG.maps[mcur].text.toUpperCase(), mx0, backY - 5 * s, 10 * s, W - tx - mx0 - 226 * s, F_UI, '#9fb3d1', 'left', '700');
     }
+    const rdy = CONFIG.boostOrder.filter(boostReady).map(function (k) { return CONFIG.boosts[k].name; });
+    if (rdy.length) fitTxt(g, 'BOOSTS: ' + rdy.join(', '), W - tx, backY - 8 * s, 10 * s, 300 * s, F_UI, '#7dffb0', 'right', '700');
     UI.button(g, 'deployGo', 'DEPLOY', W - tx - 220 * s, backY - 2 * s, 220 * s, bh + 2 * s, function () { startRun(); }, { center: true, accent: '#7dffb0' });
     back();
     return;
   }
   if (G.menu === 'coop') { drawCoopMenu(g, tx, top, backY, bh, s); return; }
-  if (G.menu === 'crate') { drawCrate(g, tx, top, backY, bh, s); back(); return; }
+  if (G.menu === 'crate' || G.menu === 'market') {
+    // the shop has two tabs: the crate (skins) and the black market (boosts and tracers)
+    const tw = 170 * s;
+    UI.button(g, 'tabCrate', 'LUCKY CRATE', W - tx - tw * 2 - 8 * s, top - 20 * s, tw, 30 * s, function () { G.menu = 'crate'; }, { center: true, size: 13 * s, accent: G.menu === 'crate' ? '#ffd24a' : undefined });
+    UI.button(g, 'tabMarket', 'BLACK MARKET', W - tx - tw, top - 20 * s, tw, 30 * s, function () { G.menu = 'market'; }, { center: true, size: 13 * s, accent: G.menu === 'market' ? '#ffd24a' : undefined });
+    g.fillStyle = '#ffd24a'; g.fillRect(G.menu === 'crate' ? W - tx - tw * 2 - 8 * s : W - tx - tw, top + 12 * s, tw, 3 * s);      // which tab is open
+    if (G.menu === 'crate') drawCrate(g, tx, top + 14 * s, backY, bh, s); else drawMarket(g, tx, top + 14 * s, backY, bh, s);
+    back(); return;
+  }
   if (G.menu === 'armory') {
     spaced(g, 'ARMORY. PERMANENT UPGRADES, PAID WITH GOLD FROM YOUR RUNS', tx, top + 14 * s, 12 * s, F_UI, '#9fb3d1', 1.6 * s, 'left', '700');
     const list = CONFIG.armory, cols = W > 900 * s ? 3 : 2, gap = 8 * s, cw = (W - tx * 2 - gap * (cols - 1)) / cols, rows = Math.ceil(list.length / cols);
@@ -8099,14 +8225,26 @@ function skinIcon(g, x, y, r, id, opCol, dark) {
 }
 function drawCrate(g, tx, top, backY, bh, s) {
   const c = CONFIG.crate, m = Save.data.meta, w = W - tx * 2, spin = Crate.spinning(), order = CONFIG.skinOrder, opCol = CONFIG.operators[curOperator()].col;
-  spaced(g, 'LUCKY CRATE. ' + c.cost + ' GOLD A SPIN. A SKIN ONLY CHANGES HOW YOU LOOK', tx, top + 14 * s, 12 * s, F_UI, '#9fb3d1', 1.6 * s, 'left', '700');
+  spaced(g, 'SPIN FOR SKINS. A SKIN ONLY CHANGES HOW YOU LOOK', tx, top + 4 * s, 12 * s, F_UI, '#9fb3d1', 1.6 * s, 'left', '700');
   // the reel
   const ry = top + 24 * s, rh = clamp((backY - top) * 0.25, 44 * s, 96 * s), tw = rh * 1.5;
   g.fillStyle = 'rgba(6,10,18,0.86)'; rr(g, tx, ry, w, rh, 6 * s); g.fill(); g.strokeStyle = 'rgba(80,104,146,0.5)'; g.lineWidth = 1.5; g.stroke();
+  const idle = !Crate.reel.length && !Crate.ten;
+  if (Crate.ten) {                     // ten tiles turn over one by one
+    const n = Crate.shown(), gw0 = (w - 12 * s) / 10;
+    for (let i = 0; i < 10; i++) {
+      const r = Crate.ten[i], k = CONFIG.skins[r.id], x = tx + 6 * s + i * gw0, up = i < n;
+      g.fillStyle = up ? (k.rar >= 2 ? 'rgba(46,30,60,0.95)' : 'rgba(14,20,32,0.95)') : 'rgba(30,38,56,0.95)'; rr(g, x + 2 * s, ry + 5 * s, gw0 - 4 * s, rh - 10 * s, 4 * s); g.fill();
+      if (!up) { txt(g, '?', x + gw0 / 2, ry + rh * 0.6, rh * 0.3, F_TITLE, '#5f708c', 'center'); continue; }
+      g.fillStyle = RARITY_COL[k.rar]; g.fillRect(x + 2 * s, ry + rh - 9 * s, gw0 - 4 * s, 4 * s);
+      skinIcon(g, x + gw0 / 2, ry + rh * 0.38, Math.min(rh * 0.17, gw0 * 0.22), r.id, opCol, false);
+      fitTxt(g, r.dup ? '+' + r.back : 'NEW', x + gw0 / 2, ry + rh - 13 * s, Math.min(11 * s, rh * 0.15), gw0 - 6 * s, F_TITLE, r.dup ? '#ffd76a' : '#7dffb0', 'center');
+    }
+  }
   g.save(); g.beginPath(); g.rect(tx + 2, ry + 2, w - 4, rh - 4); g.clip();
-  const idle = !Crate.reel.length, list = idle ? order : Crate.reel, pos = idle ? G.time * 0.35 : Crate.pos();
+  const list = idle ? order : Crate.reel, pos = idle ? G.time * 0.35 : Crate.pos();
   const first = Math.floor(pos - (w / 2) / tw) - 1, last = Math.ceil(pos + (w / 2) / tw) + 1;
-  for (let i = first; i <= last; i++) {
+  for (let i = first; i <= last && !Crate.ten; i++) {
     if (!idle && (i < 0 || i >= list.length)) continue;
     const id = list[((i % list.length) + list.length) % list.length], k = CONFIG.skins[id], x = W / 2 + (i - pos) * tw - tw / 2;
     const hit = !idle && !spin && i === Crate.at;
@@ -8116,27 +8254,36 @@ function drawCrate(g, tx, top, backY, bh, s) {
     fitTxt(g, k.name, x + tw / 2, ry + rh - 13 * s, Math.min(11 * s, rh * 0.15), tw - 12 * s, F_TITLE, RARITY_COL[k.rar], 'center');
   }
   g.restore();
+  if (!Crate.ten) {
   g.fillStyle = '#ffd24a'; g.fillRect(W / 2 - 1, ry, 2, rh);
   g.beginPath(); g.moveTo(W / 2 - 7 * s, ry - 2); g.lineTo(W / 2 + 7 * s, ry - 2); g.lineTo(W / 2, ry + 8 * s); g.closePath(); g.fill();
   g.beginPath(); g.moveTo(W / 2 - 7 * s, ry + rh + 2); g.lineTo(W / 2 + 7 * s, ry + rh + 2); g.lineTo(W / 2, ry + rh - 8 * s); g.closePath(); g.fill();
-  // what came out, and the button
-  const by = ry + rh + 8 * s, bw2 = Math.min(250 * s, w * 0.36), sbh = Math.min(42 * s, (backY - by) * 0.2), all = skinsOwned() >= order.length;
-  UI.button(g, 'crSpin', spin ? 'SPINNING...' : (all ? 'YOU OWN THEM ALL' : 'SPIN'), tx, by, bw2, sbh, function () { Crate.buy(); },
-    { center: !(!spin && !all), accent: '#ffd24a', size: sbh * 0.48, disabled: spin || all || m.gold < c.cost, right: spin || all ? '' : c.cost + ' GOLD', rightCol: m.gold >= c.cost ? '#ffd76a' : '#ff8a8a' });
-  const rx = tx + bw2 + 14 * s, rw = w - bw2 - 14 * s;
-  if (!idle && !spin) {
+  }
+  // what came out, and the buttons
+  const by = ry + rh + 8 * s, bw2 = Math.min(190 * s, w * 0.26), sbh = Math.min(42 * s, (backY - by) * 0.2), all = skinsOwned() >= order.length;
+  UI.button(g, 'crSpin', spin ? '...' : 'SPIN', tx, by, bw2, sbh, function () { Crate.buy(); },
+    { accent: '#ffd24a', size: sbh * 0.46, disabled: spin || m.gold < c.cost, right: c.cost + '', rightCol: m.gold >= c.cost ? '#ffd76a' : '#ff8a8a' });
+  UI.button(g, 'crTen', spin ? '...' : 'SPIN x10', tx + bw2 + 8 * s, by, bw2, sbh, function () { Crate.buyTen(); },
+    { accent: '#ffb02e', size: sbh * 0.46, disabled: spin || m.gold < c.tenCost, right: c.tenCost + '', rightCol: m.gold >= c.tenCost ? '#ffd76a' : '#ff8a8a' });
+  const rx = tx + bw2 * 2 + 22 * s, rw = w - bw2 * 2 - 22 * s, fs1 = Math.min(14 * s, sbh * 0.34);
+  if (Crate.ten && !spin) {
+    let nw = 0, bk = 0; Crate.ten.forEach(function (r) { if (!r.dup) nw++; bk += r.back; });
+    segTxt(g, [['TEN SPINS: ', '#a9b8cf'], [nw + ' NEW', nw ? '#7dffb0' : '#a9b8cf'], ['   ' + (10 - nw) + ' COPIES PAID ', '#a9b8cf'], [bk + ' GOLD', '#ffd76a'], [Crate.equipped ? '   WEARING THE BEST NEW ONE' : '', '#a9b8cf']], rx, by + sbh * 0.42, fs1, rw, 'left');
+  } else if (!idle && !spin) {
     const k = CONFIG.skins[Crate.result];
-    if (Crate.dup) segTxt(g, [['YOU ALREADY OWN ', '#a9b8cf'], [k.name, RARITY_COL[k.rar]], ['.  ' + Crate.back + ' GOLD BACK', '#ffd76a']], rx, by + sbh * 0.42, Math.min(15 * s, sbh * 0.36), rw, 'left');
-    else segTxt(g, [['NEW SKIN: ', '#7dffb0'], [k.name, RARITY_COL[k.rar]], ['  ' + RARITY_NAME[k.rar], RARITY_COL[k.rar]], [Crate.equipped ? '.  YOU ARE WEARING IT' : '.  TAP IT BELOW TO WEAR IT', '#a9b8cf']], rx, by + sbh * 0.42, Math.min(15 * s, sbh * 0.36), rw, 'left');
-  } else if (!spin) fitTxt(g, m.gold < c.cost && !all ? 'Not enough gold. Gold comes from runs, bosses and challenges.' : 'Pay, the reel spins, you keep what it stops on.', rx, by + sbh * 0.42, Math.min(14 * s, sbh * 0.34), rw, F_UI, '#a9b8cf', 'left', '600');
-  segTxt(g, [['COMMON ' + Math.round(c.odds[0] * 100) + '%', RARITY_COL[0]], ['    RARE ' + Math.round(c.odds[1] * 100) + '%', RARITY_COL[1]], ['    EPIC ' + Math.round(c.odds[2] * 100) + '%', RARITY_COL[2]], ['    LEGENDARY ' + Math.round(c.odds[3] * 100) + '%', RARITY_COL[3]],
-    ['    One you already own pays ' + Math.round(c.cost * c.refund) + ' back', '#8fa3c2']], rx, by + sbh * 0.86, Math.min(11.5 * s, sbh * 0.27), rw, 'left');
+    if (Crate.dup) segTxt(g, [['COPY OF ', '#a9b8cf'], [k.name, RARITY_COL[k.rar]], ['.  ' + Crate.back + ' GOLD BACK', '#ffd76a']], rx, by + sbh * 0.42, fs1, rw, 'left');
+    else segTxt(g, [['NEW: ', '#7dffb0'], [k.name, RARITY_COL[k.rar]], ['  ' + RARITY_NAME[k.rar], RARITY_COL[k.rar]], [Crate.equipped ? '.  WEARING IT' : '.  TAP IT BELOW TO WEAR IT', '#a9b8cf']], rx, by + sbh * 0.42, fs1, rw, 'left');
+  } else if (!spin) fitTxt(g, all ? 'You own every skin. Copies still pay gold back.' : (m.gold < c.cost ? 'Not enough gold. Gold comes from runs, bosses and challenges.' : 'Ten at once: one spin free, and always an EPIC or better.'), rx, by + sbh * 0.42, fs1, rw, F_UI, '#a9b8cf', 'left', '600');
+  const od = c.odds, dg = c.dupGold;
+  segTxt(g, [['COMMON ' + Math.round(od[0] * 100) + '% ', RARITY_COL[0]], ['(copy ' + dg[0] + ')   ', '#8fa3c2'], ['RARE ' + Math.round(od[1] * 100) + '% ', RARITY_COL[1]], ['(' + dg[1] + ')   ', '#8fa3c2'],
+    ['EPIC ' + Math.round(od[2] * 100) + '% ', RARITY_COL[2]], ['(' + dg[2] + ')   ', '#8fa3c2'], ['LEGENDARY ' + Math.round(od[3] * 100) + '% ', RARITY_COL[3]], ['(' + dg[3] + ')', '#8fa3c2']], rx, by + sbh * 0.86, Math.min(11 * s, sbh * 0.26), rw, 'left');
   // your skins: tap one you own to wear it
   const gy = by + sbh + 10 * s, n = order.length + 1, cols = Math.ceil(n / 2), gap = 5 * s, gw = (w - gap * (cols - 1)) / cols, gh = Math.min(92 * s, (backY - gy - 8 * s - gap) / 2);
   const cur = spin && Crate.equipped ? Crate.prev : mySkin();
   for (let i = 0; i < n; i++) {
     const id = i === 0 ? '' : order[i - 1], k = skinOf(id), x = tx + (i % cols) * (gw + gap), y = gy + Math.floor(i / cols) * (gh + gap);
-    const own = !id || (!!m.skins[id] && !(spin && !Crate.dup && id === Crate.result)), on = cur === id;
+    const hidNew = spin && (Crate.ten ? Crate.ten.some(function (r) { return r.id === id && !r.dup; }) : (!Crate.dup && id === Crate.result));
+    const own = !id || (!!m.skins[id] && !hidNew), on = cur === id;
     const b = UI.region('sk_' + (id || 'none'), x, y, gw, gh, (function (q, o) { return function () { if (o) equipSkin(q); else Sfx.play('deny'); }; })(id, own), { quiet: !own });
     g.fillStyle = on ? 'rgba(46,34,16,0.95)' : (own && (b.hover || b.focused) ? 'rgba(28,40,64,0.95)' : 'rgba(12,18,30,0.88)'); rr(g, x, y, gw, gh, 4 * s); g.fill();
     g.strokeStyle = on ? '#ffd24a' : (own ? 'rgba(80,104,146,0.6)' : 'rgba(50,62,84,0.4)'); g.lineWidth = on ? 2.5 : 1; g.stroke();
@@ -8147,6 +8294,39 @@ function drawCrate(g, tx, top, backY, bh, s) {
     g.restore();
     if (on) txt(g, 'ON', x + gw - 5 * s, y + 12 * s, Math.min(9.5 * s, gh * 0.14), F_TITLE, '#ffd24a', 'right');
     else if (!own) txt(g, '?', x + gw - 6 * s, y + 13 * s, Math.min(11 * s, gh * 0.16), F_TITLE, '#5f708c', 'right');
+  }
+}
+// ---- BLACK MARKET: boosts for the next run, and tracer colours ----
+function drawMarket(g, tx, top, backY, bh, s) {
+  const m = Save.data.meta, w = W - tx * 2, colW = (w - 16 * s) / 2;
+  spaced(g, 'BOOSTS: NEXT RUN ONLY. TAP AGAIN TO SELL BACK', tx, top + 4 * s, 11 * s, F_UI, '#9fb3d1', 1.2 * s, 'left', '700');
+  const list = CONFIG.boostOrder, y0 = top + 14 * s, rh = Math.min(46 * s, (backY - y0 - 10 * s) / list.length - 5 * s);
+  for (let i = 0; i < list.length; i++) {
+    const id = list[i], b = CONFIG.boosts[id], have = boostReady(id), can = !have && m.gold >= b.cost, y = y0 + i * (rh + 5 * s);
+    const r = UI.region('bo_' + id, tx, y, colW, rh, (function (k, h) { return function () { if (h) sellBoost(k); else buyBoost(k); }; })(id, have), { quiet: !have && !can });
+    g.fillStyle = have ? 'rgba(20,52,34,0.95)' : (r.hover || r.focused ? 'rgba(28,40,64,0.95)' : 'rgba(12,18,30,0.88)'); rr(g, tx, y, colW, rh, 5 * s); g.fill();
+    g.strokeStyle = have ? '#7dffb0' : (can ? 'rgba(255,215,106,0.6)' : 'rgba(80,104,146,0.4)'); g.lineWidth = have ? 2 : 1.2; g.stroke();
+    fitTxt(g, b.name, tx + 12 * s, y + rh * 0.44, Math.min(16 * s, rh * 0.34), colW * 0.6, F_TITLE, '#e8eef8', 'left');
+    fitTxt(g, b.text, tx + 12 * s, y + rh * 0.8, Math.min(11 * s, rh * 0.23), colW - 24 * s, F_UI, '#9fb3d1', 'left', '600');
+    txt(g, have ? 'READY' : String(b.cost), tx + colW - 12 * s, y + rh * 0.44, Math.min(15 * s, rh * 0.32), F_MONO, have ? '#7dffb0' : (can ? '#ffd76a' : '#8a7a5a'), 'right', 'alphabetic', 'bold');
+  }
+  const x1 = tx + colW + 16 * s;
+  spaced(g, 'TRACERS: YOUR BULLETS IN COLOUR. YOURS FOR GOOD', x1, top + 4 * s, 11 * s, F_UI, '#9fb3d1', 1.2 * s, 'left', '700');
+  const tl = CONFIG.tracerOrder, cols = 2, gw = (colW - 6 * s) / cols, rows = Math.ceil(tl.length / cols), th = Math.min(52 * s, (backY - y0 - 10 * s) / rows - 5 * s), cur = myTracer();
+  for (let i = 0; i < tl.length; i++) {
+    const id = tl[i], t = CONFIG.tracers[id], own = !!m.tracers[id], on = cur === id, can = own || m.gold >= t.cost;
+    const x = x1 + (i % cols) * (gw + 6 * s), y = y0 + Math.floor(i / cols) * (th + 5 * s);
+    const r = UI.region('tr_' + id, x, y, gw, th, (function (k) { return function () { buyTracer(k); }; })(id), { quiet: !can });
+    g.fillStyle = on ? 'rgba(46,34,16,0.95)' : (r.hover || r.focused ? 'rgba(28,40,64,0.95)' : 'rgba(12,18,30,0.88)'); rr(g, x, y, gw, th, 5 * s); g.fill();
+    g.strokeStyle = on ? '#ffd24a' : 'rgba(80,104,146,0.45)'; g.lineWidth = on ? 2.5 : 1.2; g.stroke();
+    for (let q = 0; q < 3; q++) {          // three bullets flying, in the colour
+      const col = t.col === 'rainbow' ? 'hsl(' + ((G.time * 200 + q * 110) % 360 | 0) + ',100%,62%)' : t.col, ly = y + th * (0.3 + q * 0.2), lx = x + 10 * s + ((G.time * 60 + q * 13) % 24) * s;
+      if (t.glow) { g.globalAlpha = 0.35; g.strokeStyle = col; g.lineWidth = 6 * s; g.beginPath(); g.moveTo(lx, ly); g.lineTo(lx + 20 * s, ly); g.stroke(); g.globalAlpha = 1; }
+      g.strokeStyle = col; g.lineWidth = 2.4 * s; g.beginPath(); g.moveTo(lx, ly); g.lineTo(lx + 20 * s, ly); g.stroke();
+    }
+    const tx2 = x + 62 * s;
+    fitTxt(g, t.name, tx2, y + th * 0.44, Math.min(14 * s, th * 0.3), gw - 68 * s, F_TITLE, '#e8eef8', 'left');
+    txt(g, on ? 'ON' : (own ? 'OWNED' : String(t.cost)), tx2, y + th * 0.82, Math.min(12 * s, th * 0.25), F_MONO, on ? '#ffd24a' : (own ? '#7dffb0' : (can ? '#ffd76a' : '#8a7a5a')), 'left', 'alphabetic', 'bold');
   }
 }
 // ---- CO-OP: open a room, join one, the lobby ----
@@ -8601,6 +8781,8 @@ function drawEnd(g) {
   spaced(g, sub, W / 2, ty + 24 * s, 12.5 * s, F_UI, 'rgba(220,228,240,0.9)', 1.4 * s, 'center', '600');
   const rows = [];
   rows.push(['GOLD BANKED', '+' + r.gold + (r.extracted ? '  (lift bonus x' + CONFIG.boss.extractBonus + ')' : ''), '#ffd76a']);
+  if (r.bounty > 0) rows.push(['BOUNTY CONTRACT', 'PAID. GOLD DOUBLED (+' + r.bounty + ')', '#7dffb0']);
+  else if (r.bounty < 0) rows.push(['BOUNTY CONTRACT', 'FAILED. THE BOSS LIVED', '#ff8a8a']);
   if (r.lostOT > 0) rows.push(['Lost by dying in Overtime', '-' + r.lostOT, '#ff8a8a']);
   rows.push(['Time survived', fmtTime(Math.floor(r.time)), '']);
   rows.push(['Level', String(r.level), '']);
@@ -9250,11 +9432,23 @@ function renderWorld(g) {
   // bullets as tracers
   const bit = bullets.items, bcol = ['#ffe9a8', '#ffcf7a', '#fff3c4', '#ffb36b', '#ff9a3a'], bw = [2.4, 2, 1.8, 3.4, 3];
   g.globalAlpha = 1; g.lineCap = 'butt';
+  // TRACERS (Black Market): your gun's bullets in your colour, your partner's in theirs
+  const myT = tracerOf(P.tracer), peerT = PEER.active ? tracerOf(PEER.tracer) : null;
+  if (myT || peerT) {
+    for (let i = 0; i < bullets.count; i++) {
+      const b = bit[i], t = b.ghost ? peerT : myT;
+      if (!t || b.kind > 3 || b.x < vl || b.x > vr || b.y < vt || b.y > vb) continue;
+      const col = t.col === 'rainbow' ? 'hsl(' + ((G.time * 360 + i * 47) % 360 | 0) + ',100%,62%)' : t.col, tl = b.crit ? 30 : 22;
+      if (t.glow) { g.globalAlpha = 0.35; g.strokeStyle = col; g.lineWidth = bw[b.kind] * 3; g.beginPath(); g.moveTo(b.x - b.dx * tl, b.y - b.dy * tl); g.lineTo(b.x, b.y); g.stroke(); g.globalAlpha = 1; }
+      g.strokeStyle = col; g.lineWidth = bw[b.kind] * 1.2; g.beginPath(); g.moveTo(b.x - b.dx * tl, b.y - b.dy * tl); g.lineTo(b.x, b.y); g.stroke();
+    }
+  }
   for (let kind = 0; kind < 5; kind++) {
     g.strokeStyle = bcol[kind]; g.lineWidth = bw[kind]; g.fillStyle = bcol[kind];
     for (let i = 0; i < bullets.count; i++) {
       const b = bit[i];
       if (b.kind !== kind || b.x < vl || b.x > vr || b.y < vt || b.y > vb) continue;
+      if (kind < 4 && (b.ghost ? peerT : myT)) continue;
       if (kind === 4) { g.globalAlpha = 0.55; g.drawImage(Sprites.warm, b.x - 22, b.y - 22, 44, 44); g.globalAlpha = 1; g.beginPath(); g.arc(b.x, b.y, 4.5, 0, TAU); g.fill(); continue; }
       const tl = b.crit ? 30 : 20;
       g.beginPath(); g.moveTo(b.x - b.dx * tl, b.y - b.dy * tl); g.lineTo(b.x, b.y); g.stroke();
@@ -9548,7 +9742,7 @@ window.__LL = {
   checkChallenges: checkChallenges, ctValue: ctValue, buyArmory: buyArmory, armoryCost: armoryCost, refundArmory: refundArmory, isUnlocked: isUnlocked, statRows: statRows,
   getChunk: getChunk, mapStart: mapStart,
   miniDef: miniDef, rollMinis: rollMinis, novas: novas, spits: spits, acids: acids,
-  Crate: Crate, equipSkin: equipSkin, mySkin: mySkin, skinsOwned: skinsOwned, pickMap: pickMap, mapName: mapName, camEdge: camEdge, updateCamera: updateCamera,
+  Crate: Crate, buyBoost: buyBoost, sellBoost: sellBoost, applyBoosts: applyBoosts, buyTracer: buyTracer, myTracer: myTracer, equipSkin: equipSkin, mySkin: mySkin, skinsOwned: skinsOwned, pickMap: pickMap, mapName: mapName, camEdge: camEdge, updateCamera: updateCamera,
   spawnPickup: spawnPickup, spawnOrb: spawnOrb, addGold: addGold, spawnNova: spawnNova, spawnCrate: spawnCrate, openCrate: openCrate, perkSummary: perkSummary, Codes: Codes,
   diffAt: diffAt, maxDifficulty: maxDifficulty, evoState: evoState, evoInfo: evoInfo, statBoosts: statBoosts, statEvoFor: statEvoFor, EVO_BY_STAT: EVO_BY_STAT, armoryCostAt: armoryCostAt,
   opCfg: opCfg, opVal: opVal, curOperator: curOperator, critChance: critChance, ascPower: ascPower, ascVital: ascVital, weaponLevel: weaponLevel, resetPlayer: resetPlayer,
