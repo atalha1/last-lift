@@ -97,7 +97,7 @@
 <script>
 (function () {
 'use strict';
-// LAST LIFT v8.2 — a horde survival Operation, alone or with a partner. One file, vanilla JS + canvas, WebAudio synth, no assets.
+// LAST LIFT v8.3 — a horde survival Operation, alone or with a partner. One file, vanilla JS + canvas, WebAudio synth, no assets.
 // Sections: 1 CONFIG, 2 utilities, 3 input, 4 audio, 5 map (+5b map art), 6 entities (+6b aim and guns), 7 perks,
 //           8 game states, 9 UI (+9b screens), 10 rendering, 11 main loop.
 // Tuning: press ` in game (phones: 4-finger tap, or 3 quick taps on the timer). Every number is in CONFIG below.
@@ -603,7 +603,7 @@ const Save = {
   ok: true,               // false when the browser refuses to store anything (a local file on some phones)
   data: {
     runs: 0, wins: 0, seenControls: false,
-    settings: { sound: true, ambience: true, shake: 1, fps: false, autoAim: true, difficulty: 0, gun: 'pistol', operator: 'scout', runMin: 15 },
+    settings: { sound: true, ambience: true, shake: 1, fps: false, autoAim: true, difficulty: 0, gun: 'pistol', operator: 'scout', runMin: 15, touchAim: false },
     meta: {
       gold: 0, up: {}, unlocked: {}, done: {}, maxDiff: 0,
       ct: { time: 0, level: 0, kills: 0, elites: 0, minis: 0, crates: 0, evolves: 0, win0: 0, win1: 0, win2: 0, overtime: 0,
@@ -812,7 +812,9 @@ function stickStart(s, id, x, y) { s.active = true; s.id = id; s.ox = x; s.oy = 
 function stickMove(s, x, y) {
   const R = CONFIG.input.stickRadius * UI.touchScale;
   const dx = x - s.ox, dy = y - s.oy, d = Math.hypot(dx, dy);
-  if (d > R && d > 0) { x = s.ox + dx / d * R; y = s.oy + dy / d * R; }  // the base stays where your thumb first landed; only the knob is clamped
+  // drag far past the edge and the base follows your thumb, so a long drag across the screen keeps steering where the thumb is
+  const F = R * 1.6;
+  if (d > F && d > 0) { s.ox = x - dx / d * F; s.oy = y - dy / d * F; }
   s.x = x; s.y = y;
 }
 // Phones: a tap in a menu takes the page full screen and locks it to landscape. Fails silently where not allowed.
@@ -852,8 +854,11 @@ function onPointerDown(e) {
     if (b && b.id === 'tSprint') { Input.touches[e.pointerId] = 'sprint'; Input.sprintTouch = true; return; }   // hold to sprint
     if (b) { Input.touches[e.pointerId] = 'ui'; UI.press(b); return; }
     if (Game.isPlaying()) {
-      if (x < W * 0.5 && !Input.move.active) { stickStart(Input.move, e.pointerId, x, y); Input.touches[e.pointerId] = 'move'; }
-      else if (x >= W * 0.5 && !Input.aim.active) { stickStart(Input.aim, e.pointerId, x, y); Input.touches[e.pointerId] = 'aim'; }
+      // RIGHT THUMB AIM off (the default): a thumb anywhere on the screen moves you, left or right half.
+      // On: the left half moves, the right half aims and fires by hand.
+      const split = !!Save.data.settings.touchAim;
+      if ((!split || x < W * 0.5) && !Input.move.active) { stickStart(Input.move, e.pointerId, x, y); Input.touches[e.pointerId] = 'move'; }
+      else if (split && x >= W * 0.5 && !Input.aim.active) { stickStart(Input.aim, e.pointerId, x, y); Input.touches[e.pointerId] = 'aim'; }
     } else {
       Input.act('tap');
     }
@@ -4934,7 +4939,7 @@ const RELAY_SERVERS = [
   { url: 'wss://public.cloud.shiftr.io', user: 'public', pass: 'public' },
   { url: 'wss://test.mosquitto.org:8081/mqtt' }
 ];
-const RELAY_ROOT = 'lastlift-v82/';
+const RELAY_ROOT = 'lastlift-v83/';
 function mqttStr(s) { const b = new TextEncoder().encode(s); const o = new Uint8Array(2 + b.length); o[0] = b.length >> 8; o[1] = b.length & 255; o.set(b, 2); return o; }
 function mqttPacket(head, parts) {
   let n = 0; for (let i = 0; i < parts.length; i++) n += parts[i].length;
@@ -5070,7 +5075,7 @@ function relayUnpack(u8, cb) {
 //   CALL BACK. A dead line does not end the run: both phones hold, the guest dials the room again, the host re-sends
 //          the world, play goes on.
 // =====================================================================
-const NET_VERSION = 'v8.2';
+const NET_VERSION = 'v8.3';
 const ROOM_PREFIX = 'lastlift-co-';
 const ROOM_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const ROOM_KEY = 'lastlift.room.v1';
@@ -5340,7 +5345,7 @@ const Net = {
     if (j.resume && this.run) { this.onClose(false); return; }
     let msg;
     if (j.relNo) { this.fail(j.relNo); return; }
-    if (j.sawAnswer > 0) msg = 'Found room ' + code + ', but no direct path opened, and the backup route through a server ' + (this.relayOk ? 'got no answer from your partner (E4). Both of you reload the page (both need v8.2), then try again.' : 'could not be reached (E5). Check your internet, then try again.');
+    if (j.sawAnswer > 0) msg = 'Found room ' + code + ', but no direct path opened, and the backup route through a server ' + (this.relayOk ? 'got no answer from your partner (E4). Both of you reload the page (both need v8.3), then try again.' : 'could not be reached (E5). Check your internet, then try again.');
     else if (j.noRoom > 0) msg = 'No room with the code ' + code + ' (E1). Check the letters. Your partner must keep the game open on the room screen.';
     else if (j.noAnswer > 0) msg = 'Room ' + code + ' did not answer (E2). Your partner must have the game open on the room screen. Ask them to look at it, then try again.';
     else msg = 'Could not reach the free matchmaker (E0). Check your internet, or try again in a minute.' + this.webHint();
@@ -6866,7 +6871,7 @@ function drawHUD(g, live) {
   if (G.hintT > 0) {
     const a = clamp(G.hintT / 0.5, 0, 1);
     let l1, l2;
-    if (touch) { l1 = 'LEFT THUMB: MOVE.   EVERYTHING AIMS AND FIRES BY ITSELF'; l2 = 'Walk over the blue orbs to level up. Hold SPRINT to run. Right thumb drag = aim the gun yourself.'; }
+    if (touch) { const sp = Save.data.settings.touchAim; l1 = (sp ? 'LEFT THUMB: MOVE.' : 'A THUMB ANYWHERE: MOVE.') + '   EVERYTHING AIMS AND FIRES BY ITSELF'; l2 = 'Walk over the blue orbs to level up. Hold SPRINT to run.' + (sp ? ' Right thumb drag = aim the gun yourself.' : ''); }
     else if (Input.mode === 'pad') { l1 = 'LEFT STICK: MOVE.   EVERYTHING AIMS AND FIRES BY ITSELF'; l2 = 'Walk over the blue orbs to level up.   Hold LB: sprint     X: medkit     Right stick: aim yourself'; }
     else { l1 = 'WASD: MOVE.   EVERYTHING AIMS AND FIRES BY ITSELF'; l2 = 'Walk over the blue orbs to level up.   Hold SHIFT: sprint     Q: medkit     Hold left mouse: aim yourself'; }
     g.save(); g.globalAlpha = a;
@@ -6906,7 +6911,7 @@ function drawTouch(g) {
   if (Input.move.active) drawStick(g, Input.move, 'rgba(160,200,255,0.5)');
   else if (G.hintT > 0) { g.strokeStyle = 'rgba(160,200,255,0.25)'; g.lineWidth = 2; g.beginPath(); g.arc(W * 0.16, H * 0.68, 50 * ts, 0, TAU); g.stroke(); txt(g, 'MOVE', W * 0.16, H * 0.68 + 5, 13 * ts, F_TITLE, 'rgba(160,200,255,0.5)', 'center'); }
   if (Input.aim.active) drawStick(g, Input.aim, 'rgba(255,170,150,0.55)');
-  else if (G.hintT > 0) { g.strokeStyle = 'rgba(255,170,150,0.2)'; g.lineWidth = 2; g.beginPath(); g.arc(W * 0.66, H * 0.68, 46 * ts, 0, TAU); g.stroke(); txt(g, 'AIM YOURSELF', W * 0.66, H * 0.68 + 1, 11 * ts, F_TITLE, 'rgba(255,170,150,0.5)', 'center'); txt(g, '(optional)', W * 0.66, H * 0.68 + 14 * ts, 9 * ts, F_UI, 'rgba(255,170,150,0.5)', 'center'); }
+  else if (G.hintT > 0 && Save.data.settings.touchAim) { g.strokeStyle = 'rgba(255,170,150,0.2)'; g.lineWidth = 2; g.beginPath(); g.arc(W * 0.66, H * 0.68, 46 * ts, 0, TAU); g.stroke(); txt(g, 'AIM YOURSELF', W * 0.66, H * 0.68 + 1, 11 * ts, F_TITLE, 'rgba(255,170,150,0.5)', 'center'); txt(g, '(optional)', W * 0.66, H * 0.68 + 14 * ts, 9 * ts, F_UI, 'rgba(255,170,150,0.5)', 'center'); }
   const bx = W - r - 16 * ts, sy = H * 0.42 + 76 * ts, my = H * 0.42;
   UI.region('tSprint', bx - r - 6, sy - r - 6, r * 2 + 12, r * 2 + 12, function () {}, { nav: false, quiet: true });   // hold: handled in the pointer code
   g.fillStyle = P.sprint ? 'rgba(232,197,71,0.5)' : 'rgba(10,16,28,0.55)'; g.beginPath(); g.arc(bx, sy, r, 0, TAU); g.fill();
@@ -7294,7 +7299,7 @@ function drawMenu(g) {
   goldBadge(g, rightX, 14 * s, s);
   const bw = 310 * s;
   if (G.menu === 'main') {
-    spaced(g, 'V8.2   SURVIVE. KILL THE BOSS. TAKE THE LIFT. ALONE OR WITH A PARTNER.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
+    spaced(g, 'V8.3   SURVIVE. KILL THE BOSS. TAKE THE LIFT. ALONE OR WITH A PARTNER.', tx + 2, ty + size * 0.16 + 24 * s, 13 * s, F_UI, 'rgba(190,205,228,0.9)', 1.4 * s, 'left', '600');
     const by0 = ty + size * 0.16 + 40 * s, gap = 6 * s, bh = Math.min(46 * s, (H - by0 - 38 * s) / 6 - gap);
     let open = 0;
     for (let i = 0; i < CONFIG.armory.length; i++) { const a = CONFIG.armory[i]; if (metaLv(a.id) < a.max && meta.gold >= armoryCost(a)) open++; }
@@ -7437,7 +7442,7 @@ function drawMenu(g) {
     return;
   }
   // settings
-  const sh = Math.min(36 * s, (backY - top - 8 * s) / 8 - 5 * s), gap = 5 * s, y0 = top + 8 * s;
+  const sh = Math.min(36 * s, (backY - top - 8 * s) / 9 - 5 * s), gap = 5 * s, y0 = top + 8 * s;
   const tog = function (i, id, label, key) {
     UI.button(g, id, label, tx, y0 + (sh + gap) * i, bw, sh, function () { st[key] = !st[key]; Save.write(); Sfx.applySettings(); },
       { right: st[key] ? 'ON' : 'OFF', rightCol: st[key] ? '#7dffb0' : '#ff8a8a', size: sh * 0.46 });
@@ -7453,6 +7458,8 @@ function drawMenu(g) {
   UI.button(g, 'sTune', 'TUNING PANEL', tx, y0 + (sh + gap) * 5, bw, sh, function () { Tune.toggle(true); }, { right: nchg ? nchg + ' CHANGED' : 'ALL NORMAL', rightCol: nchg ? '#ffd76a' : '#7dffb0', size: sh * 0.46 });
   UI.button(g, 'sCopy', 'COPY SAVE CODE', tx, y0 + (sh + gap) * 6, bw, sh, function () { Codes.copy(); }, { size: sh * 0.46 });
   UI.button(g, 'sPaste', 'LOAD SAVE CODE', tx, y0 + (sh + gap) * 7, bw, sh, function () { Codes.paste(); }, { size: sh * 0.46 });
+  UI.button(g, 'sTouchAim', 'RIGHT THUMB AIMS', tx, y0 + (sh + gap) * 8, bw, sh, function () { st.touchAim = !st.touchAim; Save.write(); },
+    { right: st.touchAim ? 'ON' : 'OFF', rightCol: st.touchAim ? '#ffd76a' : '#7dffb0', size: sh * 0.42 });
   const ix = tx + bw + 20 * s, iw = W - ix - tx;
   if (iw > 160 * s) {
     g.font = font(12.5 * s, F_UI, '600');
